@@ -293,9 +293,14 @@ export function Intro() {
       },
     });
 
-    // the hole in the black trails the cursor, and opens only once there is one to follow
+    /* the hole in the black trails the cursor, and opens only once there is one to follow. Not a mask
+       moved over the black: Safari paints a CSS mask whole on the CPU, the screen's own pixels (a
+       Retina's 2x), and sends it to the GPU again on every frame it changes, which on an Intel Mac was
+       a good part of the landing's frame. The black is four plain bars round the hole instead (its soft
+       edge the same gradient, drawn once): each only moved, which the compositor does without painting
+       anything. Each bar overlaps the hole by a pixel, where its edge is black too, so no seam shows */
     const spot = { x: innerWidth / 2, y: innerHeight / 2, r: 0 };
-    let lastMask = "";
+    let lastVeil = "";
     const tick = (_: number, dtMs: number) => {
       const dt = Math.min(dtMs, 50) / 1000;
       const p = signals.pointer;
@@ -303,12 +308,21 @@ export function Intro() {
       spot.y += (p.py - spot.y) * (1 - Math.exp(-11 * dt));
       spot.r += ((p.active && beat === "landing" && useStore.getState().loaded ? HOLE : 0) - spot.r) * (1 - Math.exp(-4 * dt));
       signals.introHole = spot.r / HOLE;
-      const mask = `radial-gradient(circle ${spot.r.toFixed(0)}px at ${spot.x.toFixed(0)}px ${spot.y.toFixed(0)}px, transparent 0%, rgba(0,0,0,0.5) 42%, #000 76%)`;
-      if (mask !== lastMask && veil.current) {
-        lastMask = mask;
-        veil.current.style.webkitMaskImage = mask;
-        veil.current.style.maskImage = mask;
-      }
+      const v = veil.current;
+      if (!v) return;
+      const x = +spot.x.toFixed(1), y = +spot.y.toFixed(1), e = +spot.r.toFixed(1);
+      // (shut, it is all black wherever it is: nothing to move until it opens again)
+      const at = e < 0.5 ? "shut" : `${x} ${y} ${e}`;
+      if (at === lastVeil) return;
+      lastVeil = at;
+      const [top, bottom, left, right, hole] = Array.from(v.children) as HTMLElement[];
+      const k = e < 0.5 ? 0 : e / HOLE;
+      top.style.transform = `translate3d(0, calc(${y - e + 1}px - 100%), 0)`;
+      bottom.style.transform = `translate3d(0, ${y + e - 1}px, 0)`;
+      // (the bars either side are the hole's height, the full height above and below it being the others')
+      left.style.transform = `translate3d(calc(${x - e + 1}px - 100%), ${y - HOLE}px, 0) scaleY(${k})`;
+      right.style.transform = `translate3d(${x + e - 1}px, ${y - HOLE}px, 0) scaleY(${k})`;
+      hole.style.transform = `translate3d(${x - HOLE}px, ${y - HOLE}px, 0) scale(${k})`;
     };
     gsap.ticker.add(tick);
     // each number sits in its own window: the engine says where those are on screen
@@ -338,7 +352,10 @@ export function Intro() {
   return (
     <section ref={section} id="intro" aria-label="Dizrupt">
       <div ref={wrap} className="intro-pin">
-        <div ref={veil} className="intro-veil" />
+        <div ref={veil} className="intro-veil" aria-hidden>
+          <i /><i /><i style={{ height: HOLE * 2 }} /><i style={{ height: HOLE * 2 }} />
+          <i style={{ width: HOLE * 2, height: HOLE * 2, background: `radial-gradient(circle ${HOLE}px at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.5) 42%, #000 76%)` }} />
+        </div>
         <canvas ref={staticCanvas} className="intro-static" aria-hidden />
         <div className="intro-inner">
           <h1 ref={word} id="intro-word" aria-label="Dizrupt">

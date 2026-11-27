@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COUNT, TRANSITION_MS, lean } from './config';
+import { COUNT, TRANSITION_MS, isMobile, lean } from './config';
 import { vertexShader, fragmentShader } from './fieldShaders';
 import { SHAPES } from './shapes';
 
@@ -59,7 +59,11 @@ export class ParticleField {
       uSize: { value: 22 },
       uKeep: { value: lean ? 0.75 : 1 }, // a phone draws three in four of them, each a little brighter (config.ts: COUNT)
       uGain: { value: 1 }, // a lift on every point's light (engine.ts sets it: a phone's figure)
-      uMaxPoint: { value: lean ? 44 : 1e4 }, // and none of them huge (each pixel of a sprite is paid for, ten deep)
+      /* and none of them huge (each pixel of a sprite is paid for, ten deep). A lean computer's smaller
+         still: on the way into his heart (the bridge) he is drawn as light, and up close nearly every
+         sprite is at this size, the costliest pixels on the page on an Intel Mac's graphics (half the
+         area of a phone's; the shader brightens a capped sprite to keep its light) */
+      uMaxPoint: { value: lean ? (isMobile ? 44 : 32) : 1e4 },
       uPixelRatio: { value: pixelRatio },
       uMouse: { value: new THREE.Vector3(99, 99, 0) },
       uMouseStrength: { value: 0 },

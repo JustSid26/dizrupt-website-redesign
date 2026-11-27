@@ -63,6 +63,15 @@ void main() {
 }`;
 
 const ROOF_GLSL = /* glsl */ `
+/* the haze over the distance and the city's dimming (uDim: down to a third while the page's own picture is
+   up over it: dim). The light from inside (glow: facade.ts, fGlow) takes less of both than the walls do, as
+   real lights do: through the haze half as much, and dimmed to the square root of it, so a dimmed city is
+   a dark one with its windows still lit, not a grey one */
+vec3 cityLight(vec3 col, vec3 glow, float dist, float dim) {
+  float haze = smoothstep(45.0, 150.0, dist) * 0.75;
+  vec3 base = mix(max(col - glow, 0.0), uSkyHorizon, haze);
+  return base * dim + glow * (1.0 - 0.5 * haze) * sqrt(dim);
+}
 vec3 roofCol(vec3 n) {
   vec3 amb = uSkyTop * uAmbient * 2.2;
   return vec3(0.05, 0.05, 0.055) * (amb + uSunCol * max(dot(n, uSunDir), 0.0) * 0.8);
@@ -85,14 +94,14 @@ void main() {
   vec3 view = normalize(uCam - vWorld);
   float mat = vStyle < 0.5 ? 0.0 : vStyle < 1.5 ? 1.0 : vStyle < 2.5 ? (vSeed < 0.5 ? 2.0 : 5.0) : 3.0;
   vec3 tint = mat < 1.5 ? vec3(0.3, 0.11, 0.07) : mat < 2.5 ? vec3(0.6, 0.55, 0.46) : mat < 3.5 ? vec3(0.1, 0.12, 0.16) : vec3(0.2, 0.2, 0.22);
-  vec3 col;
+  vec3 col, glow = vec3(0.0);
   if (n.y > 0.5) col = roofCol(n);
   else {
     float u = abs(n.z) > 0.5 ? vWorld.x : vWorld.z;
     col = facade(vWorld, n, view, mat, tint, vSeed, u + 500.0, 10000.0, y + vStack.x, vStack.y, uGround);
+    glow = fGlow;
   }
-  col = mix(col, uSkyHorizon, smoothstep(45.0, 150.0, distance(vWorld, uCam)) * 0.75);
-  gl_FragColor = vec4(col * uDim, 1.0);
+  gl_FragColor = vec4(cityLight(col, glow, distance(vWorld, uCam), uDim), 1.0);
 }`;
 
 /* The city modelled in Blender (public/models/nyc-city.glb): every vertex carries its building's
@@ -134,7 +143,7 @@ void main() {
   if (isoGone(vCentre)) discard; // the work's tower alone
   vec3 n = normalize(vN);
   vec3 view = normalize(uCam - vWorld);
-  vec3 col;
+  vec3 col, glow = vec3(0.0);
   if (vMat > 5.5) {
     // a crown: lit metal, in its own light at night
     vec3 amb = mix(uSkyHorizon, uSkyTop, n.y * 0.5 + 0.5) * uAmbient * 2.2;
@@ -143,9 +152,9 @@ void main() {
   else {
     float u = abs(n.x) > abs(n.z) ? vWorld.z : vWorld.x;
     col = facade(vWorld, n, view, vMat, vTint, vSeed, u + 500.0, 10000.0, y, vH, uGround);
+    glow = fGlow;
   }
-  col = mix(col, uSkyHorizon, smoothstep(45.0, 150.0, distance(vWorld, uCam)) * 0.75);
-  gl_FragColor = vec4(col * uDim, 1.0);
+  gl_FragColor = vec4(cityLight(col, glow, distance(vWorld, uCam), uDim), 1.0);
 }`;
 
 /* A Times Square screen: a client's banner, or an ad of ours, bright, cut from one to the next with
@@ -199,21 +208,22 @@ void main() {
   float centre = (1.0 - step(0.04, g.x)) * step(0.5, dash.y) + (1.0 - step(0.04, g.y)) * step(0.5, dash.x);
   col += vec3(1.0, 0.72, 0.28) * centre * 0.7 * (1.0 - avenue);
   // the avenue: two carriageways with a lit median
-  col += vec3(0.35, 0.9, 1.0) * avenue * (1.0 - step(0.07, abs(p.x))) * 0.8;
-  col += vec3(0.9, 0.9, 1.0) * avenue * (1.0 - step(0.03, abs(abs(p.x) - 1.2))) * step(0.5, dash.y) * 0.5;
+  col += vec3(0.35, 0.9, 1.0) * avenue * (1.0 - step(0.07, abs(p.x))) * 0.5;
+  col += vec3(0.9, 0.9, 1.0) * avenue * (1.0 - step(0.03, abs(abs(p.x) - 1.2))) * step(0.5, dash.y) * 0.3;
   // parks: some blocks are grass
   vec2 lot = floor(p / uPitch + 0.5);
   float park = step(0.9, hash(lot)) * (1.0 - road) * (1.0 - pave) * step(uPlaza + 3.0, r);
   col = mix(col, vec3(0.02, 0.07, 0.035), park);
-  // the plaza: pale paving in rings, a glowing ring at its edge
+  /* the plaza: pale paving in rings, a glowing ring at its edge. (Pale for midnight: as bright as it was,
+     with its rings and the avenue's median, it was a grey glare round his feet, the glow over all of it) */
   float plaza = 1.0 - step(uPlaza, r);
-  col = mix(col, vec3(0.06, 0.065, 0.075) + 0.02 * step(0.5, fract(r * 0.8)), plaza);
-  col += vec3(0.4, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.12, abs(r - uPlaza))) * 0.9;
-  col += vec3(1.0, 0.85, 0.6) * (1.0 - smoothstep(0.0, 0.05, abs(r - uPlaza * 0.55))) * 0.5;
+  col = mix(col, vec3(0.026, 0.028, 0.034) + 0.008 * step(0.5, fract(r * 0.8)), plaza);
+  col += vec3(0.4, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.12, abs(r - uPlaza))) * 0.55;
+  col += vec3(1.0, 0.85, 0.6) * (1.0 - smoothstep(0.0, 0.05, abs(r - uPlaza * 0.55))) * 0.3;
   // zebra crossings where each street meets the next
   float cw = step(g.x, 0.9) * step(0.95, g.y) * step(g.y, 1.35) * step(0.5, fract(p.x / 0.16))
            + step(g.y, 0.9) * step(0.95, g.x) * step(g.x, 1.35) * step(0.5, fract(p.y / 0.16));
-  col = mix(col, vec3(0.32, 0.32, 0.3), clamp(cw, 0.0, 1.0) * 0.85 * (1.0 - avenue));
+  col = mix(col, vec3(0.22, 0.22, 0.21), clamp(cw, 0.0, 1.0) * 0.85 * (1.0 - avenue));
   // at blue hour the streets are still in daylight's last of it
   col *= 1.0 + (1.0 - uNight) * 1.2;
   // the edge of town fades into the dark
@@ -273,38 +283,61 @@ void main() {
   gl_FragColor = vec4(col * uDim * LAMP_GLOW, a * alpha * vFade);
 }`;
 
-/* ---------- aeroplanes ---------- */
-function makePlane() {
-  const pts: number[] = [];
-  const col: number[] = [];
-  const add = (x: number, y: number, z: number, c: [number, number, number]) => {
-    pts.push(x, y, z);
-    col.push(...c);
-  };
-  const body: [number, number, number] = [0.55, 0.58, 0.65];
-  for (let i = 0; i <= 30; i++) add(0, 0, -0.9 + i * 0.06, body); // fuselage
-  for (let i = 0; i <= 20; i++) {
-    const x = (i / 20) * 1.1;
-    add(x, 0, 0.1 - x * 0.25, body);
-    add(-x, 0, 0.1 - x * 0.25, body);
-  }
-  for (let i = 0; i <= 8; i++) {
-    const x = (i / 8) * 0.4;
-    add(x, 0, -0.8, body);
-    add(-x, 0, -0.8, body);
-  }
-  for (let i = 0; i < 6; i++) add(0, i * 0.05, -0.85, body);
-  const lights = { red: pts.length / 3, green: pts.length / 3 + 1, strobe: pts.length / 3 + 2 };
-  add(-1.1, 0, -0.17, [1, 0.1, 0.1]);
-  add(1.1, 0, -0.17, [0.1, 1, 0.3]);
-  add(0, 0.3, -0.85, [1, 1, 1]);
+/* ---------- aeroplanes ----------
+   At night a plane is its lights, never its body: a steady red on the left wingtip and green on the
+   right, a white strobe on each that double-flashes, a steady white at the tail, a red beacon on the
+   fuselage that blinks, and, coming in to land, the white of its landing lights. Each a light a few
+   pixels across at any distance (a point, not a sprite that swells as it comes near), bright enough
+   that the glow puts a small halo on it. All of them, every plane's, one draw. */
+const PLANE_LIGHTS = 7; // a plane's: left, right, the two strobes, the tail, the beacon, the landing light
+function makePlaneLights(count: number) {
+  const n = count * PLANE_LIGHTS;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const mat = new THREE.PointsMaterial({ size: 0.12, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const p = new THREE.Points(geo, mat);
-  p.frustumCulled = false;
-  return { points: p, lights };
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+  // kind: 0 steady, 1 strobe, 2 beacon, 3 landing light; on: 0 or 1 (a plane not flying, a landing light off)
+  const color: number[] = [], kind: number[] = [], phase: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const ph = Math.random() * 10;
+    const lights: [number[], number][] = [[[1, 0.08, 0.06], 0], [[0.15, 1, 0.35], 0], [[1, 1, 1], 1], [[1, 1, 1], 1], [[1, 0.95, 0.85], 0], [[1, 0.1, 0.06], 2], [[1, 0.96, 0.88], 3]];
+    for (const [c, k] of lights) { color.push(...c); kind.push(k); phase.push(ph); }
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  geo.setAttribute('aKind', new THREE.Float32BufferAttribute(kind, 1));
+  geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phase, 1));
+  geo.setAttribute('aOn', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
+  const uniforms = { uTime: { value: 0 }, uOpacity: { value: 1 }, uPixelRatio: { value: 1 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */ `
+      uniform float uTime, uPixelRatio;
+      attribute vec3 color; attribute float aKind, aPhase, aOn;
+      varying vec3 vCol; varying float vOn;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float t = uTime + aPhase, on = 1.0, gain = 2.2;
+        if (aKind > 0.5 && aKind < 1.5) { float f = fract(t / 1.2); on = step(f, 0.04) + step(0.11, f) * step(f, 0.15); gain = 7.0; } // the strobes: a double flash
+        else if (aKind > 1.5 && aKind < 2.5) { float f = fract(t / 1.05 + 0.3); on = smoothstep(0.0, 0.02, f) * (1.0 - smoothstep(0.1, 0.16, f)); gain = 3.5; } // the beacon
+        else if (aKind > 2.5) gain = 5.0; // the landing light
+        vOn = on * aOn;
+        vCol = color * gain;
+        // a light: a few pixels across whatever the distance, a little more close by; the landing light larger
+        gl_PointSize = clamp(220.0 / -mv.z, 2.2, 5.0) * uPixelRatio * (aKind > 2.5 ? 1.5 : 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec3 vCol; varying float vOn;
+      void main() {
+        if (vOn < 0.01) discard;
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float core = exp(-d * d * 6.0) * (1.0 - smoothstep(0.85, 1.0, d));
+        gl_FragColor = vec4(vCol * core * vOn * uOpacity, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return { points, uniforms };
 }
 
 /* The landmarks: modelled in Blender (public/models/nyc.glb), placed round the plaza the way
@@ -406,6 +439,42 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
           const w = (lot / n) * 0.7;
           put(gx + 1.3 + (lot / n) * (i + 0.5), cz + (rnd() - 0.5) * 0.8, w, 1 + rnd() * 0.5, 0.7 + rnd() * 0.3, 0, pick(flats));
         }
+      }
+    }
+  }
+  /* ---- the outskirts: the city carries on past the modelled one. Every lot of the street grid (the
+     ground's: streets on every multiple of PITCH) that the model leaves empty, out to where the ground
+     goes into the dark, gets a building or two: mostly walk-ups and mid-rises, now and then a taller
+     office or glass block. Not on the plaza or the avenue; not right beside his line's loop (TRACK_R,
+     mascotLine.ts: R, its deck at 10.5) or the city's own rail (RAIL_R, below, at 6.4), and kept well under
+     them near them; and not where the ground draws a park (groundFragment: park, on the quarters of the lots
+     round a crossing whose hash says so) on half the lot or more.
+     Built as the rest are, in the one instanced pass; a lean computer one a lot ---- */
+  if (model) {
+    const taken = new Set<string>();
+    const mp = model.city.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < mp.count; i++) taken.add(`${Math.floor(mp.getX(i) / PITCH)},${Math.floor(mp.getZ(i) / PITCH)}`);
+    const parkHash = (a: number, b: number) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const TRACK_R = Math.min(36, EXTENT * 0.76), RING_R = Math.min(30, EXTENT * 0.62);
+    const reach = EXTENT + 14, lots = Math.ceil(reach / PITCH), lot = PITCH - 2.6;
+    for (let i = -lots; i < lots; i++) for (let j = -lots; j < lots; j++) {
+      const cx = (i + 0.5) * PITCH, cz = (j + 0.5) * PITCH, r = Math.hypot(cx, cz);
+      if (Math.max(Math.abs(cx), Math.abs(cz)) > reach || r < PLAZA + 3 || taken.has(`${i},${j}`)) continue;
+      if (cz > 0 && Math.abs(cx) < 4.4) continue; // the avenue up to his plaza
+      const fromTrack = Math.abs(r - TRACK_R), fromRing = Math.abs(r - RING_R);
+      if (fromTrack < 3.4 || fromRing < 2.6) continue;
+      const under = fromTrack < 9 ? 6 : fromRing < 6 ? 4.5 : Infinity; // (near them, well under their decks)
+      if ([[0, 0], [1, 0], [0, 1], [1, 1]].filter(([a, b]) => parkHash(i + a, j + b) > 0.9).length >= 2) continue;
+      const n = lean || rnd() < 0.5 ? 1 : 2;
+      for (let k = 0; k < n; k++) {
+        const tall = rnd() < 0.14;
+        const h = Math.min(under, tall ? 5 + rnd() * 4 : 1.4 + rnd() * 3.2);
+        const st = tall ? (rnd() < 0.5 ? 3 : 2) : rnd() < 0.55 ? 1 : rnd() < 0.5 ? 0 : 2;
+        blds.push({
+          x: cx - lot / 2 + (lot / n) * (k + 0.5), z: cz + (rnd() - 0.5) * 0.4,
+          w: (lot / n) * (0.8 + rnd() * 0.15), d: lot * (0.6 + rnd() * 0.35), h, style: st,
+          tint: pick(st === 3 ? glass : st === 2 ? office : flats), start: startAt(cx, cz), base: 0, total: h, top: true, part: 'shaft',
+        });
       }
     }
   }
@@ -914,7 +983,47 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
   construct.visible = !lean;
   group.add(construct);
 
-  /* ---- the night sky: a clear, bright one, deep blue at the top, glowing at the horizon ---- */
+  /* ---- the night sky: midnight, near black overhead, the city's own light low at the horizon, and
+     broken cloud drifting over, lit a little from below by the city (warmer towards the horizon, where
+     its light is), with the stars and the galaxy behind it ---- */
+  const CLOUD_GLSL = /* glsl */ `
+    float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float skyNoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), f.x), mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float skyFbm(vec2 p, int octaves) {
+      float n = 0.0, a = 0.5;
+      for (int i = 0; i < 6; i++) { if (i >= octaves) break; n += a * skyNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.0; a *= 0.5; }
+      return n;
+    }
+    // puffs: |noise| summed, which rounds into the lumps of a cumulus rather than a noise's smooth hills
+    float skyBillow(vec2 p, int octaves) {
+      float n = 0.0, a = 0.5;
+      for (int i = 0; i < 5; i++) { if (i >= octaves) break; n += a * abs(skyNoise(p) * 2.0 - 1.0); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 9.0; a *= 0.5; }
+      return n;
+    }
+    /* A layer of cloud overhead, seen from below: each direction carried up to it (no finer at the horizon
+       than the screen can draw), drifting slowly, pushed about by a second, slower field (a domain warp:
+       torn wisps at the edges). Built as a broken night sky's: clouds of a few sizes, scattered, here and
+       there, with clear sky and its stars between them, not one bank (low over the skyline, as seen from the
+       plaza, a single bank was all there was). Their masses, and a coarser field over them that clears whole
+       stretches between groups of them; their edges eaten into by puffs, which round them into lumps, and
+       the same puffs giving the light and shade within them. A lean computer's: no push, an octave fewer of
+       each. Returns how much cloud (0 a gap, 1 cloud), how puffed up it is there (the light in it), how thick */
+    vec3 cloudField(vec3 d, float t) {
+      if (d.y < -0.02) return vec3(0.0);
+      vec2 p = d.xz / (max(d.y, 0.0) + 0.35) * 1.2 + vec2(t * 0.005, t * 0.0018);
+      ${lean ? '' : 'p += (vec2(skyFbm(p * 0.5 + vec2(t * 0.002, 0.0), 2), skyFbm(p * 0.5 + vec2(5.2, 1.3), 2)) - 0.5) * 0.7;'}
+      float mass = skyFbm(p * 2.2 + 3.0, ${lean ? 2 : 3}) + (skyFbm(p * 0.45 + vec2(11.0, 7.0), ${lean ? 1 : 2}) - 0.5) * 1.1;
+      float puff = skyBillow(p * 2.24, ${lean ? 3 : 4});
+      /* (about a third of the sky under cloud, the rest clear: measured over the views. A lean
+         computer's fewer octaves average lower: its level lower to match) */
+      float dens = mass - ${lean ? '0.18' : '0.37'} + (puff - 0.28) * 0.6;
+      return vec3(smoothstep(0.0, 0.07, dens) * smoothstep(-0.02, 0.04, d.y), puff, smoothstep(0.0, 0.25, dens));
+    }
+    float cloudAt(vec3 d, float t) { return cloudField(d, t).x; }`;
   const skyUniforms = { uTime: light.uTime, uDim: { value: 1 }, uNight: light.uNight, uSkyTop: light.uSkyTop, uSkyHorizon: light.uSkyHorizon };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(360, 48, 24),
@@ -922,18 +1031,29 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
       uniforms: skyUniforms,
       vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform float uDim, uNight;
+        uniform float uDim, uNight, uTime;
         uniform vec3 uSkyTop, uSkyHorizon;
         varying vec3 vDir;
+        ${CLOUD_GLSL}
         void main() {
-          float h = vDir.y;
+          vec3 d = normalize(vDir);
+          float h = d.y;
           vec3 col = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.55, h));
           // a warm band where the sun has just gone, at blue hour
-          col += vec3(0.12, 0.05, 0.025) * (1.0 - uNight) * exp(-h * 12.0) * max(0.0, dot(normalize(vDir.xz), normalize(vec2(0.35, -0.9))));
-          // a band of the galaxy across the sky
-          float band = exp(-pow((vDir.y - 0.35 + vDir.x * 0.4) * 5.0, 2.0));
-          col += vec3(0.025, 0.035, 0.05) * band * uNight;
-          col = mix(col, vec3(0.04, 0.05, 0.08), smoothstep(0.02, -0.2, h)); // below the horizon
+          col += vec3(0.12, 0.05, 0.025) * (1.0 - uNight) * exp(-h * 12.0) * max(0.0, dot(normalize(d.xz), normalize(vec2(0.35, -0.9))));
+          // the city's own light, low in the sky, faint
+          col += vec3(0.006, 0.0045, 0.0035) * exp(-max(h, 0.0) * 6.0) * uNight;
+          /* the cloud: lit faintly from below by the city, as a city's clouds are at night: a dark slate,
+             a little warm low down where most of that light is; its thick brighter than its thin, the
+             puffs catching the light and the creases between them in shadow, so it reads as cloud, with
+             shape, not as a haze. Dark enough that it is still a black night */
+          vec3 cf = cloudField(d, uTime);
+          float cloud = cf.x * uNight;
+          // (half again as bright as it was: the picture went out at half, and the patches are to read as cloud against the black)
+          vec3 base = 1.5 * mix(vec3(0.032, 0.027, 0.024), vec3(0.02, 0.02, 0.024), smoothstep(0.05, 0.6, h));
+          float shade = clamp((0.4 + 0.6 * cf.z) * (0.55 + 1.1 * (cf.y - 0.35)), 0.2, 1.35);
+          col = mix(col, base * shade, cloud * 0.97);
+          col = mix(col, vec3(0.004, 0.004, 0.006), smoothstep(0.02, -0.2, h)); // below the horizon
           gl_FragColor = vec4(col * uDim, 1.0);
         }`,
       side: THREE.BackSide, depthWrite: false,
@@ -942,14 +1062,20 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
   sky.renderOrder = -2000;
   sky.frustumCulled = false;
   const starPos: number[] = [], starSeed: number[] = [];
-  for (let i = 0; i < (isMobile ? 1800 : 4000); i++) {
-    const v3 = new THREE.Vector3().randomDirection();
-    if (v3.y < -0.05) v3.y = -v3.y;
-    // more of them along the galaxy's band
-    if (rnd() < 0.35) v3.y = 0.35 - v3.x * 0.4 + (rnd() - 0.5) * 0.25;
-    v3.normalize().multiplyScalar(340);
-    starPos.push(v3.x, v3.y, v3.z);
-    starSeed.push(rnd());
+  /* (the stars draw from their own sequence, so how many there are never moves the rest of the city: what
+     is laid out after them (the street lights, the trees, the cars) was laid out after 6000 of the city's
+     draws, a phone's 1800, and those are kept as they were) */
+  for (let i = 0; i < (isMobile ? 1800 : 6000); i++) rnd();
+  let sSeed = 90210;
+  const srnd = () => ((sSeed = (sSeed * 16807) % 2147483647) - 1) / 2147483646;
+  /* Evenly over the sky (even in height is even over the sphere), and on below the horizon line, into the
+     dark beyond the city's edge: seen from above the city, as the camera is on the way in and over the
+     plaza, that dark reads as sky, and was starless. Whatever stands in front of them hides them, so they
+     show only there. As many to each part of the upper sky as before (points, one draw: next to nothing) */
+  for (let i = 0; i < (isMobile ? 2340 : 15600); i++) {
+    const y = -0.3 + srnd() * 1.3, a = srnd() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+    starPos.push(Math.cos(a) * r * 340, y * 340, Math.sin(a) * r * 340);
+    starSeed.push(srnd());
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
@@ -957,21 +1083,38 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
   const stars = new THREE.Points(starGeo, new THREE.ShaderMaterial({
     uniforms: { ...skyUniforms, uPixelRatio: { value: pixelRatio } },
     vertexShader: /* glsl */ `
-      uniform float uTime, uPixelRatio; attribute float aSeed; varying float vB; varying float vS;
+      uniform float uTime, uPixelRatio, uNight;
+      attribute float aSeed; varying float vB; varying float vS; varying float vBig;
+      ${CLOUD_GLSL}
       void main() {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        float big = step(0.93, aSeed);
-        gl_PointSize = (1.2 + big * 2.2 + aSeed * 1.2) * uPixelRatio;
-        vB = 0.45 + 0.55 * (0.5 + 0.5 * sin(uTime * (0.6 + aSeed * 2.5) + aSeed * 60.0));
+        /* a stargazing sky, in the gaps of the cloud: points, many faint, a middle tier a little larger and
+           brighter, and the brightest few (one in fifty) with the four short spikes of a twinkle */
+        float big = step(0.98, aSeed), mid = step(0.9, aSeed) * (1.0 - big);
+        vBig = big;
+        gl_PointSize = (big > 0.5 ? 7.0 : 1.1 + aSeed * 0.6 + mid * 0.7) * uPixelRatio;
+        // (brighter on a full computer: its picture goes out through a straight curve, where a faint light stays
+        // fainter than through a lean computer's filmic one)
+        vB = ${lean ? '1.0' : '1.6'} * (0.6 + 1.2 * pow(aSeed, 3.0) + mid * 0.6 + big * 1.6) * (0.78 + 0.22 * sin(uTime * (0.6 + aSeed * 2.5) + aSeed * 60.0));
+        vec3 dir = normalize(position);
+        // (no fade at the horizon: they go on below it, into the dark beyond the city; only their last edge, far below, softened)
+        vB *= smoothstep(-0.3, -0.26, dir.y);
+        vB *= 1.0 - smoothstep(0.2, 0.75, cloudAt(dir, uTime) * uNight); // (through its thin edges; hidden by its thick)
         vS = aSeed;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uDim, uNight; varying float vB; varying float vS;
+      uniform float uDim, uNight; varying float vB; varying float vS; varying float vBig;
       void main() {
-        float d = length(gl_PointCoord - 0.5);
+        vec2 x = gl_PointCoord - 0.5;
+        float d = length(x);
         if (d > 0.5) discard;
-        vec3 col = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.9, 0.75), step(0.7, fract(vS * 13.0)));
-        gl_FragColor = vec4(col * uDim, smoothstep(0.5, 0.0, d) * vB * (0.15 + 0.85 * uNight));
+        // (the colours real stars have: most white, some blue-white, some pale yellow, a few orange)
+        float k = fract(vS * 13.0);
+        vec3 col = k < 0.5 ? vec3(0.95, 0.96, 1.0) : k < 0.72 ? vec3(0.72, 0.84, 1.0) : k < 0.92 ? vec3(1.0, 0.93, 0.78) : vec3(1.0, 0.76, 0.55);
+        float a = vBig > 0.5
+          ? exp(-d * d * 120.0) * 1.4 + (exp(-abs(x.x) * 60.0) * exp(-abs(x.y) * 9.0) + exp(-abs(x.y) * 60.0) * exp(-abs(x.x) * 9.0)) * 0.5
+          : exp(-d * d * 18.0);
+        gl_FragColor = vec4(col * uDim, a * vB * (0.15 + 0.85 * uNight));
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
@@ -1251,12 +1394,58 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
     carriages.instanceMatrix.needsUpdate = true;
   };
 
-  /* ---- aeroplanes, crossing overhead ---- */
-  const planes = Array.from({ length: lean ? 3 : 5 }, (_, i) => {
-    const p = makePlane();
-    group.add(p.points);
-    return { ...p, r: 30 + i * 9 + rnd() * 6, y: GROUND + TALL + 6 + i * 3.5, speed: 0.04 + rnd() * 0.03, phase: rnd() * Math.PI * 2, way: i % 2 ? 1 : -1 };
-  });
+  /* ---- aeroplanes, crossing overhead: each on a straight line at its own height and speed, one in a
+     few coming in to land (lower, descending, its landing lights on); across and gone, then another on a
+     new line. Lit as planes are at night (makePlaneLights) ---- */
+  const PLANE_N = lean ? 3 : 5;
+  const planeLights = makePlaneLights(PLANE_N);
+  planeLights.uniforms.uPixelRatio.value = pixelRatio;
+  group.add(planeLights.points);
+  type Flight = { cx: number; cz: number; hx: number; hz: number; s: number; len: number; y: number; v: number; sink: number; landing: boolean };
+  const flight = (spread: boolean): Flight => {
+    const a = Math.random() * Math.PI * 2, off = (Math.random() - 0.5) * 70;
+    const hx = Math.cos(a), hz = Math.sin(a), len = 130;
+    const landing = Math.random() < 0.3;
+    return {
+      cx: -hz * off, cz: hx * off, hx, hz, len, landing,
+      s: spread ? (Math.random() * 2 - 1) * len : -len, // (the first ones already on their way, the next ones from the edge)
+      y: GROUND + TALL + (landing ? 7 + Math.random() * 5 : 14 + Math.random() * 18),
+      v: landing ? 2.2 + Math.random() : 3 + Math.random() * 2.5,
+      sink: landing ? 0.035 + Math.random() * 0.03 : 0,
+    };
+  };
+  const flights = Array.from({ length: PLANE_N }, () => flight(true));
+  let planeT = -1;
+  const placePlanes = (time: number, opacity: number) => {
+    const dt = planeT < 0 ? 0 : Math.min(0.1, Math.max(0, time - planeT));
+    planeT = time;
+    const pos = planeLights.points.geometry.attributes.position as THREE.BufferAttribute;
+    const on = planeLights.points.geometry.attributes.aOn as THREE.BufferAttribute;
+    flights.forEach((f, i) => {
+      f.s += f.v * dt;
+      f.y -= f.sink * dt;
+      if (f.s > f.len) flights[i] = f = flight(false);
+      const x = f.cx + f.hx * f.s, z = f.cz + f.hz * f.s;
+      // left of the way it flies (looking along it, up the sky): -right
+      const rx = -f.hz, rz = f.hx, W = 1.1, L = 1.2;
+      const at: [number, number, number][] = [
+        [x - rx * W, f.y, z - rz * W], [x + rx * W, f.y, z + rz * W], // red left, green right
+        [x - rx * W, f.y, z - rz * W], [x + rx * W, f.y, z + rz * W], // the strobes, on the wingtips
+        [x - f.hx * L, f.y + 0.1, z - f.hz * L], // the tail
+        [x, f.y + 0.18, z], // the beacon
+        [x + f.hx * L * 1.1, f.y - 0.1, z + f.hz * L * 1.1], // the landing lights, on the nose
+      ];
+      at.forEach((p, k) => {
+        const j = i * PLANE_LIGHTS + k;
+        pos.setXYZ(j, p[0], p[1], p[2]);
+        on.setX(j, k === 6 ? (f.landing ? 1 : 0) : 1);
+      });
+    });
+    pos.needsUpdate = true;
+    on.needsUpdate = true;
+    planeLights.uniforms.uTime.value = time;
+    planeLights.uniforms.uOpacity.value = opacity;
+  };
 
   let hidePlinth = false;
   function update(time: number, build: number, dim: number, cam: THREE.Vector3, night = 0) {
@@ -1302,18 +1491,7 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
     rails.visible = deck.visible = pillars.visible = railOn;
     carriages.visible = railOn && build > 0.8;
     if (carriages.visible) placeTrains(time);
-    for (const p of planes) {
-      const a = p.phase + time * p.speed * p.way;
-      p.points.position.set(Math.cos(a) * p.r, p.y, Math.sin(a) * p.r);
-      // nose along the direction of travel, banked into the turn
-      p.points.rotation.set(0, Math.atan2(-Math.sin(a) * p.way, Math.cos(a) * p.way), -p.way * 0.2);
-      // blinking: the strobe flashes, the wing lights stay on
-      const c = p.points.geometry.attributes.color as THREE.BufferAttribute;
-      const on = Math.sin(time * 6 + p.phase * 3) > 0.85 ? 1 : 0.1;
-      c.setXYZ(p.lights.strobe, on, on, on);
-      c.needsUpdate = true;
-      (p.points.material as THREE.PointsMaterial).opacity = dim * (build > 0.5 ? 1 : 0);
-    }
+    placePlanes(time, dim * (build > 0.5 ? 1 : 0));
   }
 
   /* the work's tower alone: the buildings round it dissolve, and whatever else stands near it (the
@@ -1321,7 +1499,7 @@ export function createCity(pixelRatio: number, billboard: Billboard, GROUND: num
      camera pulls back out, when each goes back as it was. What moves through the streets (cars, the
      trains and their line) goes too. The skyline beyond, the sky and the planes stay. */
   isoKeep.add(sky).add(stars).add(ground).add(bMesh).add(roofs);
-  planes.forEach((pl) => isoKeep.add(pl.points));
+  isoKeep.add(planeLights.points);
   const movers = new Set<THREE.Object3D>([cars, rails, deck, pillars, carriages, sparks, plinth, construct]);
   const box = new THREE.Box3(), mid = new THREE.Vector3();
   let isoSaved: Map<THREE.Object3D, boolean> | null = null;

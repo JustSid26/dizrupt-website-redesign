@@ -88,7 +88,7 @@ export function SmoothScroll() {
       }
       // (a quicker settle, and the ride is shorter by just what it saves: its run is at the pace it was)
       const settled = dir > 0 && leg.settle !== undefined && leg.kind !== "signature" ? (1 - RAMP) / (1 - RAMP / 2 - leg.settle / 2) : 1;
-      const duration = Math.max(T.micro * 4, r.duration * part * settled * (how.queued ? QUEUED : 1));
+      const duration = Math.max(T.micro * 4, r.duration * (leg.pace ?? 1) * part * settled * (how.queued ? QUEUED : 1));
       // the train drives itself there now, rather than when the page catches up
       signals.rideTarget = to.train;
       signals.rideEnd = performance.now() + duration * 1000;

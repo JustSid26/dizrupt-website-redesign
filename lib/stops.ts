@@ -58,7 +58,8 @@ const introRaw = (p: number) =>
    times slower (lib/motion.ts: LINGER unless said; under 1 is quicker) */
 /* settle: riding into this stop, the share of the ride its arrival takes (lib/motion.ts: settling;
    RAMP unless said). eager: an onward stop that carries on without waiting for anything else's scene */
-export type ScrollStop = { y: number; kind: RideKind; train: number | null; slow?: number; linger?: number; onward?: boolean | number; settle?: number; eager?: boolean };
+/* pace: the ride into this stop (and back out of it) takes this share of its kind's time (lib/motion.ts) */
+export type ScrollStop = { y: number; kind: RideKind; train: number | null; slow?: number; linger?: number; onward?: boolean | number; settle?: number; eager?: boolean; pace?: number };
 
 /** The runs of stops from the DIZRUPT screen to AI & Automation's last beat. On a phone the train is
     drawn flat: it pulls in (a scene change), then a hop a carriage. */
@@ -74,7 +75,8 @@ export function scrollRuns(): ScrollStop[][] {
     { y: lp.start, kind: "hop", train: null }, // DIZRUPT (nothing rides into it)
     { y: lp.built, kind: "signature", train: null }, // the city built, him standing in it
     // the count, in its windows: late in it, so the ride on starts where the camera does (0.76)
-    { y: top + span * introRaw(0.72), kind: "signature", train: null }, // the figure dissolving into the count is worth watching
+    // the figure dissolving into the count is worth watching, if a little quicker than the city building itself
+    { y: top + span * introRaw(0.72), kind: "signature", train: null, pace: 0.75 },
   ];
   const phone = isPhoneLayout();
   const onward: ScrollStop[] = [

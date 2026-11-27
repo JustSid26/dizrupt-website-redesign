@@ -68,6 +68,7 @@ varying float vRay;         // where this point sits across the aurora's vertica
 varying float vAurora;      // how much of the aurora look applies here at all
 varying float vEdge;        // 1 on the silhouette, 0 deep inside him
 varying float vLocalY;      // his own height, for the beam to be measured against
+varying float vHead;        // how much of his head a point is (the sparks keep off it: the fragment shader)
 uniform float uHeadYaw;   // where the head is looking, radians
 uniform float uHeadPitch;
 uniform vec3 uHeadPivot;  // the neck, in the mascot's own space
@@ -219,6 +220,7 @@ void main() {
   pos *= 1.0 + uDisperse * 0.6;
 
   vLocalY = pos.y;   // read after the head turn, so the beam travels with him
+  vHead = aHead < 0.0 ? 1.0 : aHead;
   /* Built from the feet up: while the build line (uBeam) climbs him, the points just above it are
      still arriving — they spiral in from around him and settle as the line passes them. */
   if (uBeamOn > 0.5) {
@@ -266,6 +268,7 @@ varying float vDrop;
 varying float vRay;
 varying float vAurora;
 varying float vEdge;
+varying float vHead;
 varying float vLocalY;
 uniform float uBeam;
 uniform float uBeamOn;
@@ -300,9 +303,10 @@ void main() {
     /* Purple throughout: deep indigo in the body of the light, the brand's violet through the
        rays, and only the very crest of a ray running up to white. An aurora is read by its
        gradient, not its hue — it is nearly all the dim part. */
-    vec3 deep = vec3(0.24, 0.05, 0.52);
-    vec3 lit = vec3(0.64, 0.22, 1.0);
-    vec3 crest = vec3(0.92, 0.80, 1.0);
+    // (a deep violet: little red, less green still, the crests violet, not lavender, so his light is a dark purple that glows, not a pale one)
+    vec3 deep = vec3(0.16, 0.02, 0.6);
+    vec3 lit = vec3(0.34, 0.06, 0.92);
+    vec3 crest = vec3(0.46, 0.2, 1.0);
     vec3 aurora = mix(deep, lit, vRay);
     aurora = mix(aurora, crest, pow(vRay, 6.0) * 0.55);
     /* Held very far down. The sprites are wide enough to pile ten deep, they add, and the bloom
@@ -330,6 +334,13 @@ void main() {
     float glow = soft * (0.45 + 0.62 * vRay) * uKindle * rim;
     col = mix(col, aurora, vAurora);
     alpha = mix(alpha, glow * (0.019 + 0.060 * vAlpha) * (1.0 + uFill * 2.8), vAurora);
+    /* and, filled (whole in the city: uFill), sparks through the light: a fine bright point at the heart of
+       many of his sprites, so the body has his particles in it as well as the glow round them */
+    /* (on nearly all of them, a violet a little lighter than his light, so they glitter over the lit windows
+       behind him; not on his head, where his points are closest together and the sparks piled up to white) */
+    float spark = vAurora * uFill * exp(-d * d * 70.0) * step(0.1, vRandom) * (0.2 + 0.3 * vAlpha) * uKindle * (1.0 - 0.95 * clamp(vHead, 0.0, 1.0));
+    col = mix(col, vec3(0.5, 0.28, 1.0), spark / max(alpha + spark, 1e-4));
+    alpha += spark;
   }
 
   /* The beam. Everything it has already passed is lit and stays lit; everything below it is still
@@ -348,5 +359,6 @@ void main() {
   vec3 channel = uGlitchLayer < 0.5 ? vec3(0.0, 1.0, 0.0) : uGlitchLayer < 1.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
   col *= mix(vec3(1.0), channel, split);
   alpha *= 1.0 - vDrop * split; // the slices that dropped out
+  alpha *= 1.0 - 0.3 * split; // (each pass's light as it was before he was brightened: engine.ts, uKindle)
   gl_FragColor = vec4(col, alpha * uOpacity * uGain * reveal * vCapGain / uKeep); // (the same light from fewer, smaller ones)
 }`;

@@ -47,6 +47,9 @@ export type EngineOptions = {
 };
 
 const MASCOT_COLORS: [string, string] = ['#c9b8ff', '#6f4dff'];
+// he himself a deeper purple than the shapes he comes apart into (the count, his train): a lit figure, not a pale one,
+// little green in either, so that where his points pile up and the glow spreads them he stays purple, not lilac
+const MASCOT_DEEP: [string, string] = ['#9a5cff', '#6424f0'];
 const CASE_SHIFT = 2.35;
 const MENU_SHIFT = 2.95;
 const HEAD_TURN = 1.9; // reading the count: slow, and it takes a moment to get going
@@ -63,8 +66,8 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   /* a lean computer's picture is lifted as it goes to the screen (the output pass: nothing extra to draw).
      Its scene is a phone's, lit for a phone's small bright screen, and on a laptop's it reads dull; more
-     so once the governor has taken the glow away, so it is lifted further then (frame(), below). A phone
-     keeps the light it was tuned in */
+     so without the glow (?glow=off), so it is lifted further then (frame(), below). A phone keeps the
+     light it was tuned in */
   const lift = lean && !isMobile;
   // (and the page's own grain, laid over the whole picture on every frame, goes: globals.css, html.lean)
   document.documentElement.classList.toggle('lean', lift);
@@ -79,6 +82,17 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     renderer.toneMapping = CITY_TONE;
     renderer.toneMappingExposure = liftExp(true);
   }
+  /* How bright the picture is (tuned by eye with a slider, 27 Nov 2026): the city at half what it was, and
+     him in it at 0.4. The whole picture goes out at CITY_BRIGHT as it goes to the screen (the output pass:
+     nothing extra to draw; a lean computer's lift is scaled by it); his own light is taken down by the
+     rest (MASCOT_BRIGHT / CITY_BRIGHT), and the other shapes his points make (the numbers, the train) are
+     lifted back to their own (uGain, below). The welcome board, while it fills the screen at the start,
+     and the AI world keep theirs: the picture eases to them (frame(), bright). Computers only: a phone's
+     picture is as it was. A full computer's picture goes out through a straight curve, which at 1 is the
+     same picture as none (frame()) */
+  const CITY_BRIGHT = isMobile ? 1 : 0.5, MASCOT_BRIGHT = isMobile ? 1 : 0.4;
+  let bright = CITY_BRIGHT, liftNow = liftExp(true), fieldGain = 1;
+  if (!lift && !isMobile) renderer.toneMapping = THREE.LinearToneMapping;
   /* the picture's resolution: the device's own, capped (config.ts). A phone's cap is only a floor to
      start from: once the scene is built it is measured against the phone it is on (see the benchmark
      before `ready`), and a phone that can afford it draws at up to 1.5x (config.ts: MAX_PIXEL_RATIO) */
@@ -179,14 +193,19 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     idleDts.length = 0;
   };
   // what each section last held (see the governor)
-  const held = new Map<string, { level: number; thin: number; thirty: boolean }>(); // (not the glow: see the governor)
+  const held = new Map<string, { level: number; thin: number }>();
   let heldFor = '';
   let lateRun = false; // the last second had a few late frames (see the governor)
   /* where a frame's time goes, averaged over the last second or so (for ?perf, on a device that can't
      be measured from here): the page's logic, the boards drawn on canvases and the films sent up, the
-     AI world, the draw itself as submitted, and the whole frame (the next frame's start less this one's) */
-  const cost = { logic: 0, boards: 0, ai: 0, draw: 0, frame: 0, gpu: -1 };
-  const costAcc = { logic: 0, boards: 0, ai: 0, draw: 0, frame: 0, n: 0, at: 0, gpu: 0, gpuN: 0 };
+     AI world, the draw itself as submitted, and the whole frame (the next frame's start less this one's).
+     With ?perf, also what a frame asks the graphics to draw: its draw calls (each one a separate
+     message to the chip, and in Safari a trip to its GPU process: dear on an Intel Mac's CPU), its
+     triangles and its points, every pass and the AI world's included (renderer.info, counted per frame) */
+  const cost = { logic: 0, boards: 0, ai: 0, draw: 0, frame: 0, gpu: -1, calls: 0, tris: 0, points: 0 };
+  const costAcc = { logic: 0, boards: 0, ai: 0, draw: 0, frame: 0, n: 0, at: 0, gpu: 0, gpuN: 0, calls: 0, tris: 0, points: 0 };
+  const counting = new URLSearchParams(location.search).has('perf');
+  if (counting) renderer.info.autoReset = false; // (reset at each frame's start instead: frame())
   /* and the graphics chip's own time on the frame's draw, where the browser will say (Chrome and
      Firefox do; Safari won't): a timer query round each draw, read back a few frames later */
   const gl2 = renderer.getContext() as WebGL2RenderingContext;
@@ -430,7 +449,12 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   const line = createMascotLine(pixelRatio, GROUND, PLINTH_TOP, isMobile ? 34 : 48,
     SOLUTIONS.map((sol) => ({
       name: sol.name, shape: field.shape(sol.shape).array as Float32Array, colors: sol.colors,
-      film: sol.film,
+      /* a lean computer's film is its own cut (public/solutions/lean): only the strip the billboard
+         shows, at 960 wide, not the whole 1280×720 frame. Each frame of a film is sent to the GPU,
+         and on an Intel Mac's graphics in Safari that was a megapixel at a time for a picture drawn at
+         1x or under; the cut is under half of it, and under half the download. Cut by filmY, so it
+         fills the billboard as it is (content/solutions.ts) */
+      film: lean && sol.film ? sol.film.replace('/solutions/', '/solutions/lean/') : sol.film,
       filmY: sol.filmY,
       live: sol.live,
       // the banner at each station shows the work that proves it
@@ -445,6 +469,81 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   /* The real train. Its particles land on it first; then it is shown solid, swept in from its
      wheels to its roof, and they fade. It rides wherever the particles do. */
   const trainClip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4);
+  /* The cabins lit inside, seen through the glass (train.glb: train_glass, near black), in a warm yellow
+     light: the inside drawn with depth on the glass's own pixels, as the city's windows are (facade.ts:
+     the rooms), nothing more to draw. Looking in, the eye meets, in turn, the seats on its own side of the
+     aisle and the seats across it (each a row of seats in profile every 0.17 along, cushion and back, a
+     passenger sitting in a third of them), then the far wall with its own windows dark, or the floor
+     with its aisle, or the ceiling with its light down the middle; the glass's own gloss over it all.
+     The side windows are a band along both flanks, three to a car (y 1.025 to 1.232, in the model's own
+     frame); from z 3.45 on, the glass wrapping round the nose is the driver's cab: only the faint cold
+     glow of a cab at night */
+  const litCabins = (mat: THREE.MeshStandardMaterial) => {
+    mat.emissive.setRGB(1, 0.82, 0.52);
+    mat.emissiveIntensity = 1;
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'varying vec3 vCabinP;\nvarying vec3 vCabinN;\nvarying vec3 vCabinV;\n' + sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n  vCabinP = position; vCabinN = normal; vCabinV = position - (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vCabinP;\nvarying vec3 vCabinN;\nvarying vec3 vCabinV;\n' + /* glsl */ `
+        float cabinHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+        /* a row of seats in profile, at (z, y) on a plane along the car: 1 the seat, 2 a passenger, 0 neither.
+           They face forward (+z): the back at the rear of each 0.17, leaning back a little, the cushion in
+           front of it; a passenger's head just in front of the back's top, their shoulders under it */
+        float cabinSeats(float z, float y, float side) {
+          float r = floor(z / 0.17), f = fract(z / 0.17);
+          float back = step(0.84, y) * step(y, 1.12) * step(abs(f - (0.3 - (y - 0.84) * 0.35)), 0.045);
+          float cushion = step(0.87, y) * step(y, 0.93) * step(0.28, f) * step(f, 0.74);
+          float sat = step(cabinHash(r + side * 37.0), 0.34);
+          float head = step(length(vec2((f - 0.42) * 0.17 / 0.033, (y - 1.165) / 0.042)), 1.0);
+          float body = step(0.93, y) * step(y, 1.12) * step(abs(f - 0.43), 0.13 - max(0.0, y - 1.07));
+          return sat * max(head, body) > 0.5 ? 2.0 : max(back, cushion);
+        }
+      ` + sh.fragmentShader.replace(
+        '#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  {
+    vec3 P = vCabinP, V = normalize(vCabinV);
+    float sx = sign(P.x);
+    // a passenger window: glass facing sideways, behind the cab
+    float cabin = smoothstep(0.55, 0.75, abs(vCabinN.x)) * (1.0 - smoothstep(3.42, 3.47, P.z));
+    float vx = abs(V.x) > 1e-3 ? V.x : -sx * 1e-3;
+    // the box of the car: the far wall, the floor or the ceiling, whichever the eye meets first
+    float tW = max((-sx * 0.58 - P.x) / vx, 0.0);
+    float tY = V.y > 0.0 ? (1.4 - P.y) / max(V.y, 1e-4) : (0.8 - P.y) / min(V.y, -1e-4);
+    float t = min(tW, tY);
+    vec3 Q = P + V * t;
+    vec3 c;
+    if (tW < tY) {
+      // the far wall, pale, its windows dark and the rack over them
+      float glass = step(1.025, Q.y) * step(Q.y, 1.232) * step(0.07, abs(fract(Q.z / 0.88) - 0.5) * 0.88);
+      float rack = step(1.27, Q.y) * step(Q.y, 1.29);
+      c = mix(vec3(0.62, 0.58, 0.52), vec3(0.03, 0.035, 0.06), max(glass, rack * 0.6));
+    } else if (V.y > 0.0) {
+      // the ceiling, its light down the middle
+      c = mix(vec3(0.6, 0.57, 0.52), vec3(2.2), 1.0 - smoothstep(0.07, 0.1, abs(Q.x)));
+    } else {
+      // the floor, the aisle lighter down the middle
+      c = mix(vec3(0.27, 0.22, 0.19), vec3(0.38, 0.33, 0.27), 1.0 - smoothstep(0.1, 0.13, abs(Q.x)));
+    }
+    // the seats, nearer: on this side of the aisle, then across it
+    for (int k = 0; k < 2; k++) {
+      float tk = ((k == 0 ? 0.34 : -0.34) * sx - P.x) / vx;
+      if (tk <= 0.0 || tk >= t) continue;
+      vec3 S = P + V * tk;
+      float s = cabinSeats(S.z, S.y, sx * float(k + 1));
+      if (s > 0.5) {
+        c = s > 1.5 ? vec3(0.08, 0.06, 0.05) : vec3(0.15, 0.1, 0.28); // a passenger, dark; a seat's violet cloth
+        break;
+      }
+    }
+    // the light falls off a little with the depth of the car; and a glow on the glass where the light is
+    c *= 1.0 - 0.3 * smoothstep(0.2, 1.2, t);
+    c += 0.25 * smoothstep(0.5, 1.0, (P.y - 1.025) / 0.207);
+    totalEmissiveRadiance = mix(vec3(0.05, 0.08, 0.14), emissive * c * 2.0, cabin);
+  }`);
+    };
+    mat.customProgramCacheKey = () => 'train-cabins';
+  };
   const trainSolid = new THREE.Group();
   if (trainModel) {
     trainModel.traverse((o) => {
@@ -456,6 +555,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       if (lean && (mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) mat = new THREE.MeshStandardMaterial().copy(mat);
       mat.clippingPlanes = [trainClip];
       mat.emissiveIntensity = Math.min(mat.emissiveIntensity, 0.8);
+      if (mat.name === 'train_glass') litCabins(mat);
       m.material = mat;
     });
     trainSolid.add(trainModel);
@@ -532,6 +632,8 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   }
   points.add(heart);
   (api0 as { heart?: THREE.Mesh }).heart = heart;
+
+
 
   /* ---------- the social banners: once he stands whole again at contact, light streams out of his
      hands and builds four banners in the air — two on his left, two on his right — each one of the
@@ -774,8 +876,10 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   const tmpDir = new THREE.Vector3(), tmpOut = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpUp = new THREE.Vector3();
 
   field.place(field.shape('mascot:neutral'));
-  field.colorA.set(MASCOT_COLORS[0]);
-  field.colorB.set(MASCOT_COLORS[1]);
+  field.colorA.set(MASCOT_DEEP[0]);
+  field.colorB.set(MASCOT_DEEP[1]);
+  field.uniforms.uColorA.value.set(MASCOT_DEEP[0]); // (and as it is drawn from the first frame, not eased to)
+  field.uniforms.uColorB.value.set(MASCOT_DEEP[1]);
   // build the six solution models now, so scrolling onto one never stalls on it
   SOLUTIONS.forEach((s) => field.shape(s.shape));
   /* and compile every material and draw one frame now, behind the count, so the first frames of the
@@ -870,7 +974,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
          pixels comes down as far as it must. The governor may still take it back up (or down) from
          there, on what the real frames cost. */
       const floor = Math.min(1, cap);
-      // (the governor's ladder runs on below 1x on a lean computer, in its turn: after a steady 30)
+      // (the governor's ladder runs on below 1x on a lean computer, in its turn: after his points are thinned)
       const notches = [cap, 1.75, 1.5, 1.25, 1, 0.85, 0.75].filter((v, k, a) => v <= cap + 0.001 && v >= (lean ? 0.75 : floor) - 0.001 && a.indexOf(v) === k);
       chosen = cap;
       const top = cost(cap);
@@ -1058,10 +1162,11 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   let night = signals.night;
   const clock = new THREE.Timer();
   let raf = 0;
-  // the governor's last step but one (quality, below): a steady 30 frames a second (?fps=30 holds it there, to see it)
+  // a steady 30 frames a second, only when asked for (?fps=30, to see it): the governor never holds the pace down
   const force30 = new URLSearchParams(location.search).get('fps') === '30';
   let thirty = force30, lastDrawn = 0;
   let pinned = false; // (engine.pin(), for measuring: the governor leaves the picture as it is set)
+  let undrawn = false; // (engine.hold(), for measuring: ?perf's "Time parts" counts real frames with the 3D not drawn)
 
   function frame(at?: number) {
     raf = requestAnimationFrame(frame);
@@ -1073,6 +1178,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     if (frameStart) costAcc.frame += performance.now() - frameStart; // (the last frame, whole: to this one's start)
     frameStart = performance.now();
     boardsMs = 0; aiMs = 0;
+    if (counting) renderer.info.reset();
     /* held to 30 a second: every other refresh (every fourth at 120Hz) is skipped whole, so each frame
        has twice the time and every one takes the same, where a device that can't keep 60 would otherwise
        jump between the two. What moves is timed by the clock, not by frames, so nothing slows; the
@@ -1169,6 +1275,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       scrubbing = false;
       u.uProgress.value = 1;
     }
+    if (colors === MASCOT_COLORS && want.startsWith('mascot')) colors = MASCOT_DEEP; // (eased across, as every change of colour is: field.ts)
     field.colorA.set(colors[0]);
     field.colorB.set(colors[1]);
     const isMascot = key.startsWith('mascot:');
@@ -1186,8 +1293,9 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     u.uEyeReveal.value = onIntro ? reveal : 1;
     const fromWhole = scrubbing && scrubFrom === 'mascot:full';
     const whole = key === 'mascot:full' || fromWhole ? 1 - (fromWhole ? u.uProgress.value : 0) : 0;
-    u.uFill.value = whole * 0.85;
-    u.uKindle.value = (0.94 + 0.06 * Math.sin(now * 0.0042) + 0.02 * Math.sin(now * 0.017)) * (1 + whole * 1.6);
+    // (whole in the city he is filled with his light, and sparks through it (fieldShaders: spark): a figure of it in front of the towers' lit windows, not an outline lost among them)
+    u.uFill.value = whole;
+    u.uKindle.value = (0.94 + 0.06 * Math.sin(now * 0.0042) + 0.02 * Math.sin(now * 0.017)) * (1 + whole * 2.2); // (a dark violet glows only when it is bright: kept bright, its colour kept dark)
 
     /* ---- where it stands ---- */
     const menuOpen = signals.menuOpen;
@@ -1335,13 +1443,14 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     const headOn = scrubbing ? 0 : lit;
     u.uHeadOn.value = damp(u.uHeadOn.value, headOn, 4, dt);
     // coming apart into the windows, his light fades with the scroll rather than switching off
-    /* drawn as light (the soft glow with the rim) on a wide screen; a phone draws him standing in the
-       city as it draws everything else, as his points, crisp and violet: finer to look at, and the
-       glow's blended sprites were the dearest pixels on the page. Except on the way into his heart:
-       there the light is the animation (the camera comes in and he dissolves round the heart into
-       it), so a phone draws him as light there too, from the bridge to the hand-over */
+    /* drawn as light (the soft glow with the rim, sparks through it) on every computer, a lean one's too (a
+       lean computer's thinner points and smaller sprites keep its cost down, as on the bridge); a phone draws
+       him standing in the city as it draws everything else, as his points, crisp and violet: finer to look at
+       on its screen, and the glow's blended sprites were the dearest pixels on its page. Except on the way
+       into his heart: there the light is the animation (the camera comes in and he dissolves round the heart
+       into it), so a phone draws him as light there too, from the bridge to the hand-over */
     const intoHeart = section === 'bridge' || s.section === 'ai';
-    if (lean && !intoHeart) u.uAurora.value = 0;
+    if (isMobile && !intoHeart) u.uAurora.value = 0;
     else if (fromWhole) u.uAurora.value = 1 - smooth(0.35, 1, u.uProgress.value);
     else u.uAurora.value = damp(u.uAurora.value, isMascot ? 1 : 0, 4, dt);
 
@@ -1623,10 +1732,11 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     u.uSize.value = 22 * (lean ? 0.95 : 1) * Math.min(3.2, Math.max(1, Math.sqrt(far))) * (key.startsWith('train') ? 1.1 : key === 'stats' && phone ? 1.45 : 1);
     // a phone's figure, drawn as points rather than light, is lifted well up so his violet reads against the city
     // (as points only: drawn as light, on the way into his heart, he is as bright as he ever was)
-    u.uGain.value = damp(u.uGain.value, lean && isMascot ? 1 + 2.2 * (1 - u.uAurora.value) : 1, 4, dt);
+    fieldGain = damp(fieldGain, (lean && isMascot ? 1 + 2.2 * (1 - u.uAurora.value) : 1) * (isMascot ? MASCOT_BRIGHT : 1), 4, dt);
+    u.uGain.value = fieldGain / bright; // (his light at MASCOT_BRIGHT, whatever the picture's brightness; the other shapes at their own)
     /* drawn as light, every point is a wide soft sprite piled on the next: a phone draws half as many
        of them then (each brighter, the same light), which is what it drew before it had finer points */
-    u.uKeep.value = (lean ? 0.75 - 0.36 * u.uAurora.value : 1) * thin; // (thin: the governor's last step, see quality)
+    u.uKeep.value = (lean ? 0.75 - 0.28 * u.uAurora.value : 1) * thin; // (thin: the governor's last step, see quality; as light, a lean computer keeps near half of his points, enough that the towers behind don't take him over)
 
     // the city is the world he stands in: whole on the landing, a dim backdrop behind everything else
     // whole while it is the subject; stepping back once he is (the count, the profile, the rest)
@@ -1811,7 +1921,10 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       // (the lift: a little with the glow, more without it, easing between)
       // (eased over a few seconds: the glow coming or going is a change the eye would otherwise see as
       // the whole picture pumping brighter and dimmer)
-      if (lift) renderer.toneMappingExposure = damp(renderer.toneMappingExposure, liftExp(!!glow && glowOn), 0.7, dt);
+      // the picture's brightness (CITY_BRIGHT, above): the board's own while it fills the screen, the AI world's as it takes over
+      bright = 1 + (CITY_BRIGHT - 1) * (onIntro && s.intro < 0.2 ? smooth(0.015, 0.12, s.intro) : 1) * (1 - ai.mix);
+      if (lift) { liftNow = damp(liftNow, liftExp(!!glow && glowOn), 0.7, dt); renderer.toneMappingExposure = liftNow * bright; }
+      else if (!isMobile) renderer.toneMappingExposure = bright;
       /* The AI world is a dark one, dim neon traces on black, and the filmic curve the city is lifted
          through crushes exactly that: its toe takes a dim light down to half, and the traces all but
          went out (half the full computer's light there). Once the hand-over is past halfway, inside its
@@ -1857,13 +1970,12 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
        picture is at once what it held there, rather than shaking while it is learnt again (the work
        left at the chip's softer picture, or the train's ride at the work's sharper one) */
     if (s.section !== heldFor) {
-      if (heldFor) held.set(heldFor, { level, thin, thirty });
+      if (heldFor) held.set(heldFor, { level, thin });
       const h = held.get(s.section);
       if (h && !probe) {
         // (not in the middle of a ride: a new resolution's first frame is a lurch in it. Once it lands)
         if (h.level !== level) { if (now < signals.rideEnd) heldLevel = h.level; else setLevel(h.level); }
         if (h.thin !== thin) setThin(h.thin);
-        if (h.thirty !== thirty) setThirty(h.thirty);
       }
       heldFor = s.section;
       late.at = now; late.n = 0; late.long = 0; late.idle = 0; // (the new section judged on its own frames)
@@ -1883,31 +1995,26 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       /* (only judged on frames that drew the picture: with nothing to draw, the DIZRUPT screen, the
          browser may well take its frames at 30 by itself, and that says nothing about the graphics) */
       const drawing = late.idle <= n * 0.1;
-      // (asked when the frames are at a steady 30 the governor didn't ask for, or once it has asked for
-      // one itself: that lock is pointless under a browser's cap, and the picture could climb back)
-      const unsure = ((steady30 && !capped) || thirty) && capKnown !== 'browser' && now - probedAt > 60000;
+      /* (asked when the frames are at a steady 30 nobody asked for: at most once a minute until it is
+         known, and once it is known to be the graphics, only every five minutes, in case the browser's
+         cap has come on since (the battery run down). Each try holds the picture still for a moment) */
+      const unsure = steady30 && !capped && capKnown !== 'browser' && now - probedAt > (capKnown ? 300000 : 60000);
       const period = capped ? 1 / 30 : 1 / 60;
       let slow = late.long;
       for (let i = 0; i < n; i++) if (dts[i] > period * 1.45) slow++;
       const share = n + late.long ? slow / (n + late.long) : 0;
-      /* The glow is the picture's light, and it isn't the governor's to take back and forth: each time
-         it went and came the whole picture went darker and brighter (on a lean computer, the lift with
-         it), section by section. It goes only at the very bottom of either ladder, only where the
-         graphics chip is busy for a fair share of the frame (timed by the browser, or in Safari by a fence:
-         gpuFence; where it is not known at all, on a lean computer), and then for good. A frame that runs long for the browser's own reasons (its compositing, at 2x,
-         on integrated graphics) is no reason to take the light away; everything else on the ladder
-         still answers it, as it did before the chip's time was asked */
+      /* Neither the glow nor the pace is the governor's to take. The glow is the picture's light: taken,
+         the whole picture went dark for a few seconds while the lift caught up, on any computer. And a
+         steady 30 is no fix for a laptop that should hold 50 to 60: what it can still take is the
+         resolution and his points, nothing else */
       const gpuShare = cost.gpu >= 0 && cost.frame > 0 ? cost.gpu / cost.frame : -1;
-      /* (where the chip's time isn't known yet, or at all, only a lean computer's chip is taken to be busy:
-         Apple silicon in Safari, before it was timed there, had its frames run late for the browser's own
-         reasons and was left without its light for the rest of the visit, the whole city dark, on
-         graphics for which the glow is nothing) */
+      // (where the chip's time isn't known yet, or at all, only a lean computer's chip is taken to be busy)
       const gpuBusy = gpuShare < 0 ? lean : gpuShare > 0.45;
       /* And in Safari, where that time is the fence's (gpuFence), the picture is made softer or sparser
          only when it is the chip that is behind. Frames late for anything else (the browser's own work,
-         the page's, a screen being recorded) are only held to a steady 30, which evens them out: a
-         softer, thinner picture would mend none of it, and Safari was left with one, his points halved
-         and the city blurred, still at 30. Where the browser times the chip itself (Chrome), every step
+         the page's, a screen being recorded) are left as they are: a softer, thinner picture would mend
+         none of it, and Safari was left with one, his points halved and the city blurred, still late.
+         Where the browser times the chip itself (Chrome), every step
          is as it was: its query times the frame's draw alone, not the rest of what the chip is asked to
          do, which the picture's resolution can still relieve. Nor on a lean computer (an Intel Mac, in
          Safari): its graphics are what was found weak before anything was drawn, the fence's reading
@@ -1917,58 +2024,41 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       const midRide = now < signals.rideEnd; // (a ride to a stop under way: see down)
       const down = () => {
         if (now - upAt < 10000) { holdUntil = now + hold; hold = Math.min(120000, hold * 2); }
-        /* Each a notch down its own ladder (and back up it the same way, below, but for the glow).
-           A lean computer: down to 1x, his points thinned, then a steady 30 at 1x; only then softer than
-           1x, and the glow (above) last of all.
-           A full computer: down to its lowest resolution, his points, a steady 30, the glow last */
+        /* Each a notch down its own ladder (and back up it the same way, below).
+           A lean computer: down to 1x, his points thinned, only then softer than 1x.
+           A full computer: down to its lowest resolution, then his points */
         const step = (s: number) => setThin(Math.max(0.5, thin - s));
         /* In the middle of a ride, nothing that rebuilds the picture: a new resolution remakes its
            buffers, and the first frame at it is a long one, a lurch in the train's run, on a slow
-           computer most of all, whose rides are when its frames run late. The pace is held to a steady 30
-           (nothing to remake, and every frame then as long as the next), then his points thinned; the
-           resolution waits for the train to pull in, and is judged on what the frames cost then */
+           computer most of all, whose rides are when its frames run late. His points are thinned
+           (nothing to remake); the resolution waits for the train to pull in, and is judged on what the
+           frames cost then */
         if (midRide) {
-          if (!thirty) setThirty(true);
-          else if (soften && thin > 0.5) step(0.25);
+          if (soften && thin > 0.5) step(0.25);
         } else if (lean) {
-          // (below 1x on a 2x screen is blurred, and a sharp steady 30 reads better)
           if (soften && level < oneX()) setLevel(level + 1);
           else if (soften && thin > 0.5) step(0.25);
-          else if (!thirty) setThirty(true);
           else if (soften && level < levels.length - 1) setLevel(level + 1);
-          else if (glowOn && gpuBusy) setGlow(false);
         } else {
           if (soften && level < levels.length - 1) setLevel(level + 1);
           else if (soften && thin > 0.5) step(0.25);
-          else if (!thirty) setThirty(true);
-          else if (glowOn && gpuBusy) setGlow(false);
         }
       };
       const up = () => {
-        /* (in Safari, with the chip keeping up, the picture comes back before the pace does: what was
-           taken from it went in a second the chip was behind, the films and banners going up as the train
-           came in, and frames late since for other reasons are what the steady 30 holds. Let go first,
-           the 30 failed again at once and was taken back, and the picture never returned) */
-        if (!soften && (thin < 1 || level > 0)) {
+        // (in Safari, with the chip keeping up, the resolution comes back before his points do)
+        if (!soften || lean) {
           if (level > oneX()) setLevel(level - 1);
-          else if (thin < 1) setThin(Math.min(1, thin + 0.25));
-          else setLevel(level - 1);
-        } else if (lean) {
-          if (level > oneX()) setLevel(level - 1);
-          else if (thirty) setThirty(false);
           else if (thin < 1) setThin(Math.min(1, thin + 0.25));
           else setLevel(level - 1);
         } else {
-          if (thirty) setThirty(false);
-          else if (thin < 1) setThin(Math.min(1, thin + 0.25));
+          if (thin < 1) setThin(Math.min(1, thin + 0.25));
           else setLevel(level - 1);
         }
         upAt = now;
       };
-      /* the try: the cheapest picture there is (the lowest resolution, his points thinned, no glow) for a
-         few seconds. Still a steady 30: the browser's; everything put back as it was, and not tried
-         again. 60: it was the graphics, and the governor climbs back up from there, a notch at a time,
-         to the best it can hold at 60 (a steady 30 from then on is lateness, like any other) */
+      /* the try (below): still a steady 30 with nothing drawn, the browser's, and the governor judges
+         frames against 30 from then on; 60, it was the graphics, and a steady 30 is lateness like any
+         other, which the resolution and his points answer */
       if (!drawing || probe) goodFor = 0; // (nothing drawn, nothing to judge: neither way, nor the try)
       else if (unsure) {
         /* the try: a second and a half drawing nothing (the picture holds its last frame), while the
@@ -1983,13 +2073,13 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
          fifties, one frame in ten held twice as long. Two such seconds running step down too: one alone
          is a hitch, not a pace) */
       else if (share > 0.16 || (share > 0.06 && lateRun)) {
-        const more = () => midRide ? !thirty || (soften && thin > 0.5) : (soften && (level < levels.length - 1 || thin > 0.5)) || !thirty || (glowOn && gpuBusy);
+        const more = () => soften && (midRide ? thin > 0.5 : level < levels.length - 1 || thin > 0.5);
         if (more()) down();
         // (most of the second's frames late: two notches, so a section far over budget shakes for a second or two, not five)
         if (share > 0.5 && more() && now - upAt >= 10000) down(); // (not after a notch up that failed: that one goes back one, and waits)
         goodFor = 0;
       } else if (share < 0.03) {
-        if (++goodFor >= 5 && (level > 0 || thin < 1 || thirty) && now > holdUntil && now > signals.rideEnd) { up(); goodFor = 0; }
+        if (++goodFor >= 5 && (level > 0 || thin < 1) && now > holdUntil && now > signals.rideEnd) { up(); goodFor = 0; }
       } else goodFor = 0;
       lateRun = drawing && share > 0.06 && share <= 0.16;
       late.at = now; late.n = 0; late.long = 0; late.idle = 0;
@@ -2005,6 +2095,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       return;
     }
     idleDts.length = 0; // (a drawn frame: the idle run, if any, is over)
+    if (undrawn) { frameStart = 0; return; } // (everything moved on, nothing drawn or sent: the canvas keeps its last picture)
     /* With no glow and no hand-over under way the composer has nothing to add: the picture is drawn
        straight to the screen, which saves a pass over every pixel and the 16-bit buffer the composer
        draws into (on integrated graphics, Safari's above all, a frame's worth of both). The output
@@ -2017,18 +2108,81 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     gpuFence(td);
     const tEnd = performance.now();
     costAcc.draw += tEnd - td; costAcc.boards += boardsMs; costAcc.ai += aiMs; costAcc.logic += td - frameStart - boardsMs - aiMs; costAcc.n++;
+    if (counting) { const r = renderer.info.render; costAcc.calls += r.calls; costAcc.tris += r.triangles; costAcc.points += r.points; }
     if (tEnd - costAcc.at > 1000) {
       const n = Math.max(1, costAcc.n);
       cost.logic = costAcc.logic / n; cost.boards = costAcc.boards / n; cost.ai = costAcc.ai / n; cost.draw = costAcc.draw / n; cost.frame = costAcc.frame / n;
+      cost.calls = costAcc.calls / n; cost.tris = costAcc.tris / n; cost.points = costAcc.points / n;
       if (gpuExt) cost.gpu = costAcc.gpuN ? costAcc.gpu / costAcc.gpuN : cost.gpu;
       // (too few to go on, a slow second's: kept for the next)
       else if (fenceMs.length >= 3) { fenceMs.sort((a, b) => a - b); cost.gpu = fenceMs[fenceMs.length >> 1]; fenceMs.length = 0; }
-      costAcc.logic = costAcc.boards = costAcc.ai = costAcc.draw = costAcc.frame = costAcc.n = costAcc.gpu = costAcc.gpuN = 0; costAcc.at = tEnd;
+      costAcc.logic = costAcc.boards = costAcc.ai = costAcc.draw = costAcc.frame = costAcc.n = costAcc.gpu = costAcc.gpuN = costAcc.calls = costAcc.tris = costAcc.points = 0; costAcc.at = tEnd;
     }
   }
   frame();
 
-  const api = { triggerGlitch, field, index, windowField, camera, scene, signals, renderer, get aiWorld() { return aiWorld; }, pin: (pr: number, th = thin, t30 = thirty, gl = glowOn) => { pinned = true; let i = 0; levels.forEach((v, j) => { if (Math.abs(v - pr) < Math.abs(levels[i] - pr)) i = j; }); setLevel(i); setThin(th); setThirty(t30); setGlow(gl); }, quality: () => ({ frames: frameNo, cost, low: curPr < pixelRatio, base: pixelRatio, thin, pr: curPr, levels, bench, tier: TIER, why: TIER_WHY, gpu: GPU, gpuMs: GPU_MS, glow: glow ? glowOn : null, fps30: thirty, cap: capKnown, trying: !!probe }), ...api0 };
+  /* ?perf's "Time parts": what each part of the picture costs this machine, in this view, now. The frame
+     as it stands is drawn again and again, each timed to its last pixel as the benchmark is, whole and
+     then without each part in turn (the scene's, and the city's own): the difference is that part's.
+     The glow too, and the welcome board's redrawing and sending (a canvas, sent whole to the GPU every
+     time it changes); where the hand-over shows the AI world, its own picture with it (its scene's
+     parts and its glow, drawn first as the frame draws it). Lights are never taken out (that would rebuild every shader). Only when asked:
+     the page holds still for a few seconds while it measures */
+  const breakdown = () => {
+    const gl = renderer.getContext(), px = new Uint8Array(4);
+    // where the hand-over shows the AI world, its own picture is drawn first, as the frame draws it (frame(): aiWorld.render)
+    const aiw = aiPass.enabled && aiWorld ? aiWorld : null, at = clock.getElapsed(), sa = signals.ai, pt = signals.pointer;
+    const draw = () => {
+      if (aiw) aiPass.uniforms.tAi.value = aiw.render(0, at, sa.play, pt.x, pt.y);
+      if (direct()) renderer.render(scene, camera); else composer.render();
+    };
+    // a frame's cost: three drawn back to back and waited for (the wait shared between them), the middle of three such
+    const time = (before?: () => void) => {
+      const runs: number[] = [];
+      for (let r = 0; r < 3; r++) {
+        const t0 = performance.now();
+        for (let i = 0; i < 3; i++) { before?.(); draw(); }
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        runs.push((performance.now() - t0) / 3);
+      }
+      return runs.sort((a, b) => a - b)[1];
+    };
+    // each part against the whole frame timed just before it: a machine warming or cooling as it goes
+    // doesn't count. Put back however the timing ends (an error included)
+    const less = (off: () => void, on: () => void) => { const whole = time(); off(); try { return whole - time(); } finally { on(); } };
+    const hide = (os: THREE.Object3D[]) => () => os.forEach((o) => (o.visible = false));
+    const show = (os: THREE.Object3D[]) => () => os.forEach((o) => (o.visible = true));
+    const count = (o: THREE.Object3D) => (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).count : ((o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined)?.attributes.position?.count ?? 0;
+    const named = new Map<THREE.Object3D, string>([[field.group, 'mascot & particles'], [city.group, 'city (all of it)'], [billboard.group, 'welcome board'], [tower.group, 'work tower'], [line.group, 'train line & stations'], [trainSolid, 'train']]);
+    const label = (o: THREE.Object3D) => { const n = count(o); return `${named.get(o) ?? (o.name || o.type)}${n ? ` (${n >= 1000 ? `${Math.round(n / 1000)}k` : n})` : ''}`; };
+    const shown = (o: THREE.Object3D) => o.visible && !(o as THREE.Light).isLight;
+    const parts: [string, number][] = [];
+    time(); time(); // (the first may pay for something else)
+    const all = time();
+    // the city's picture, where it is drawn (not once the AI world has the whole screen)
+    if (renderPass.enabled) {
+      for (const o of scene.children.filter(shown)) parts.push([label(o), less(hide([o]), show([o]))]);
+      // the city's own: each that is big (a thousand points or corners) or drawn as points on its own; the many small pieces (signs, screens) together
+      const cityParts = city.group.children.filter(shown);
+      const big = cityParts.filter((o) => (o as THREE.Points).isPoints || count(o) >= 1000), small = cityParts.filter((o) => !big.includes(o));
+      for (const o of big) parts.push([`city › ${label(o)}`, less(hide([o]), show([o]))]);
+      if (small.length) parts.push([`city › ${small.length} small pieces together`, less(hide(small), show(small))]);
+      if (glow?.enabled) parts.push(['glow (and the passes it needs)', less(() => (glow.enabled = false), () => (glow.enabled = true))]);
+    }
+    // the AI world's: what is in its scene, and its own passes
+    if (aiw) {
+      for (const o of aiw.scene.children.filter(shown)) parts.push([`AI › ${label(o)}`, less(hide([o]), show([o]))]);
+      const { glow: ag, clamp } = aiw.passes;
+      if (ag?.enabled) parts.push(['AI › its glow (and the clamp before it)', less(() => { ag.enabled = false; if (clamp) clamp.enabled = false; }, () => { ag.enabled = true; if (clamp) clamp.enabled = true; })]);
+      // and, once it has the whole screen, the page's passes it goes out through (the hand-over's, the output)
+      if (!renderPass.enabled) parts.push(['AI › the hand-over and output passes', time() - (() => { const t0 = performance.now(); for (let r = 0; r < 3; r++) aiw.render(0, at, sa.play, pt.x, pt.y); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return (performance.now() - t0) / 3; })()]);
+    }
+    // (only where the frame redraws it: on screen, a tenth of it or more: due(), above)
+    if (billboard.group.visible && billboard.material.opacity > 0.05 && shareOf(billboard.plane) >= 0.1) parts.push(['welcome board, redrawn and sent', time(() => billboard.draw(clock.getElapsed())) - time()]);
+    return { all, parts: parts.filter(([, ms]) => ms >= 0.3).sort((a, b) => b[1] - a[1]) };
+  };
+
+  const api = { triggerGlitch, field, index, windowField, camera, scene, signals, renderer, breakdown, hold: (on: boolean) => { undrawn = on; }, get aiWorld() { return aiWorld; }, pin: (pr: number, th = thin, t30 = thirty, gl = glowOn) => { pinned = true; let i = 0; levels.forEach((v, j) => { if (Math.abs(v - pr) < Math.abs(levels[i] - pr)) i = j; }); setLevel(i); setThin(th); setThirty(t30); setGlow(gl); }, quality: () => ({ frames: frameNo, cost, low: curPr < pixelRatio, base: pixelRatio, thin, pr: curPr, levels, bench, tier: TIER, why: TIER_WHY, gpu: GPU, gpuMs: GPU_MS, glow: glow ? glowOn : null, fps30: thirty, cap: capKnown, trying: !!probe }), ...api0 };
   (window as unknown as { engine: typeof api }).engine = api;
 
   return {

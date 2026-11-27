@@ -629,6 +629,8 @@ export function createAiWorld(renderer: THREE.WebGLRenderer, pixelRatio: number)
     },
     /** Off screen: nothing runs on its own here. */
     sleep() {},
+    /** Its passes, for ?perf's "Time parts" (engine.ts: breakdown), each timed by being switched off */
+    passes: { glow, clamp: clampPass, glitch: glitchPass },
     /** Everything in it compiled and drawn once, as it will be drawn (warm.ts), and one frame through
         its passes, while the page is still loading: none of it made in the frame that first shows it. */
     async warm() {
@@ -697,6 +699,8 @@ export function createAiWorld(renderer: THREE.WebGLRenderer, pixelRatio: number)
       glitchPass.uniforms.uAmt.value = fault;
       if (fault > 0.02 && Math.random() < 0.35) glitchPass.uniforms.uSeed.value = Math.random() * 90;
       glitchPass.uniforms.uWhite.value = 0;
+      // (with no fault the pass only copies the picture across: a full-screen pass for nothing, skipped)
+      glitchPass.enabled = fault > 0.001;
 
       // the chip floats and turns on its own, then holds still, square on, once it is powered
       const free = 1 - smooth(0, 0.55, act);

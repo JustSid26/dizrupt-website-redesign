@@ -312,15 +312,15 @@ body.panel-open #work { opacity: 0; pointer-events: none; }
   display: flex; align-items: center; justify-content: center;
   transition: opacity var(--t-ui) var(--ease-out), visibility var(--t-ui);
 }
-/* The flat black over the scene. main.js rewrites the mask every frame to punch a soft hole at
-   the cursor, so the particle field shows through wherever you look. The zero-radius default here
-   is solid black, which is what a touch screen and the first moments of the page get. */
+/* The flat black over the scene, with a soft hole at the cursor, so the particle field shows through
+   wherever you look (Intro.tsx: four black bars round the hole, each only moved, never repainted).
+   Unmoved, the bars cover it all: solid black, which is what a touch screen and the first moments of
+   the page get. */
 .intro-veil {
-  position: absolute; inset: 0; background: #000;
+  position: absolute; inset: 0; overflow: hidden;
   transition: opacity var(--t-reveal) var(--ease-out);
-  -webkit-mask-image: radial-gradient(circle 0px at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.5) 42%, #000 76%);
-  mask-image: radial-gradient(circle 0px at 50% 50%, transparent 0%, rgba(0, 0, 0, 0.5) 42%, #000 76%);
 }
+.intro-veil > i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; will-change: transform; }
 /* The project scene is already live behind the intro. During the depth rack the black surface
    dissolves slowly enough for the blurred destination to register before it resolves. */
 .intro-pin.sweeping { pointer-events: none; }

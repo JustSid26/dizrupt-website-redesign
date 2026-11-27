@@ -6,6 +6,11 @@ import { createBrandingFilm } from './brandingFilm';
 const LIVE_FILMS = { branding: createBrandingFilm };
 import { COUNT, isMobile, lean } from './config';
 import { isPhoneLayout } from '@/lib/layout';
+import { engineFilesIn, fetchRetry, loadImage } from '@/lib/engineFiles';
+
+// the stations' films, downloaded whole: their addresses in memory, for the visit (createMascotLine: filmsIn)
+const filmBlobs = new Map<string, string>();
+const filmPending = new Set<string>(); // (and the one downloading now)
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -259,6 +264,32 @@ function glitchBoard() {
    on steel columns with strip lights, a glass wall, benches, bins, signs and a billboard. It builds
    itself: particles sampled from each surface, in that surface's colour, spiral in from below and
    land, and the model is shown solid under the line they have reached. */
+/* The station lit by its own lights: the canopy's two strips (station.glb: st_light, down its length at
+   x 1.35 and 2.55, 3.46 up, z -9.25 to 9.25, in the model's own frame) light what is under them, the
+   platform and its edge, the benches, the columns, the signs and the canopy's underside, falling off
+   softly with distance, and more on what faces them. A warm white, soft: the light of a station at night,
+   not a glare. Worked out on each surface's own pixels (no light added to the scene): nothing more to draw */
+function stationLit(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vStP;\nvarying vec3 vStN;\n' + sh.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n  vStP = position; vStN = normal;');
+    sh.fragmentShader = 'varying vec3 vStP;\nvarying vec3 vStN;\n' + sh.fragmentShader.replace(
+      '#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  {
+    vec3 n = normalize(vStN);
+    float lit = 0.0;
+    for (int i = 0; i < 2; i++) {
+      vec3 d = vec3(i == 0 ? 1.35 : 2.55, 3.46, clamp(vStP.z, -9.25, 9.25)) - vStP;
+      float dd = dot(d, d);
+      lit += (0.3 + 0.7 * max(dot(n, d * inversesqrt(dd + 1e-4)), 0.0)) / (1.0 + dd * 0.3);
+    }
+    // (none above the strips: the roof's top is in the dark of its own shade)
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.64) * min(lit, 1.4) * 0.6 * (1.0 - smoothstep(3.42, 3.5, vStP.y));
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'station-lit';
+}
+
 function buildStation(model: THREE.Object3D, pixelRatio: number) {
   const group = new THREE.Group();
   const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), -1e4);
@@ -278,6 +309,10 @@ function buildStation(model: THREE.Object3D, pixelRatio: number) {
       const mat = (m.material as THREE.MeshStandardMaterial).clone();
       mat.clippingPlanes = [clip];
       mat.emissiveIntensity = Math.min(mat.emissiveIntensity, 0.6);
+      // the canopy's two strips: a soft warm white, not a glare
+      if (mat.name === 'st_light') { mat.emissive.setRGB(1, 0.86, 0.64); mat.emissiveIntensity = 1.3; }
+      // (not the glass wall behind the benches: lit as a surface, it read as a solid grey wall)
+      else if (!o.name.startsWith('station_billboard') && mat.name !== 'st_glass') stationLit(mat);
       m.material = mat;
     }
     meshes.push(m);
@@ -656,7 +691,7 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
   const screens: THREE.Mesh[] = [];
   const lives: { film: { tex: THREE.Texture; draw: (t: number) => void; stop?: () => void }; k: number; mat: THREE.MeshBasicMaterial; start: number; on: boolean; screen: THREE.Object3D }[] = [];
   const films: { video: HTMLVideoElement; k: number; mat: THREE.MeshBasicMaterial; tex: THREE.Texture; on: boolean; start: number; screen: THREE.Object3D; sent: number; throttle: boolean }[] = [];
-  const unloaded: { video: HTMLVideoElement; k: number }[] = []; // films not fetched yet
+  const unloaded: { video: HTMLVideoElement; k: number; src: string }[] = []; // films not on their screens yet
   stations.forEach((st, k) => {
     const u = stops[k + 1];
     curve.getPointAt(u, P);
@@ -742,7 +777,7 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
     if (photo) {
       const im = new Image();
       im.onload = () => { texs[0] = compose(im); if (screenMat.map === first) screenMat.map = texs[0]; };
-      im.src = photo;
+      loadImage(im, photo); // (asked for again should it fail: lib/engineFiles.ts)
     }
     for (const url of work) texs.push(bannerTexture(url));
     banners.push({ mat: screenMat, texs, i: 0, next: 5 + k });
@@ -781,7 +816,7 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
         screenMat.map = vt;
         screenMat.color.setScalar(0.3); // footage runs brighter than the photographs: the bloom would wash it out
       }, { once: true });
-      unloaded.push({ video: v, k });
+      unloaded.push({ video: v, k, src: st.film });
     }
     // the billboard's steel, its lit edges and its lamps never move apart: each drawn as one (mergeByMaterial)
     mergeByMaterial(sg, new Set<THREE.Material>([steel, accent, lampMat]));
@@ -1003,6 +1038,25 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
   });
   const reduced = typeof window !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* Every film downloaded whole, one after the other in the order the train meets them, from the moment
+     the 3D's own files are in: on the DIZRUPT screen, as a rule, long before the train sets off. Fetched
+     as the train came in, in the middle of the ride, Safari now and then left a screen black or late.
+     Kept for the visit (filmBlobs), so a page come back to doesn't fetch them again. A film the train
+     has already reached is left to the network: it is playing from there */
+  const filmsIn = async () => {
+    await engineFilesIn();
+    for (const u of [...unloaded].sort((a, b) => a.k - b.k)) {
+      if (filmBlobs.has(u.src) || !unloaded.includes(u)) continue;
+      filmPending.add(u.src);
+      try {
+        const blob = await fetchRetry(u.src, (r) => r.blob());
+        filmBlobs.set(u.src, URL.createObjectURL(blob));
+      } catch { /* (every try spent: the network's, as it plays) */ }
+      filmPending.delete(u.src);
+    }
+  };
+  if (unloaded.length) void filmsIn();
+
   /* look: how much of the screen a thing fills, and whether a moving picture on it is due a redraw
      (engine.ts). One that isn't is neither redrawn nor sent to the GPU; a film out of shot is paused */
   function update(time: number, reveal: number, dim: number, s: number, stationBuild = 1, look: Look = ALWAYS, trackShow = 1) {
@@ -1020,13 +1074,25 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
       });
     }
     if (reveal > 0.001) liveBoards.forEach((b) => b.draw(time));
-    /* A film waits on its opening frame while the train comes in and starts once it has pulled in,
-       so its story is seen from the start; it stops once the train has gone. */
+    /* A film waits on its opening frame while its billboard builds and starts the moment it stands
+       built, as the train comes in (or as the train pulls in, should it be built already), so its story
+       is seen from the start; it stops once the train has gone. Built: the track's reveal is past where
+       the billboard's own build ends (below: up) */
     const ARRIVED = 0.04;
-    // a film starts downloading as the train sets off for its station (from the one before)
+    const built = (k: number) => reveal >= stops[k + 1] - 6 / LEN - 1e-6;
+    /* a film goes up on its screen as the train sets off for its station (from the one before): from
+       memory, downloaded whole behind the count (filmsIn, below), or, should the train get there first,
+       from the network as it plays */
     for (let i = unloaded.length - 1; i >= 0; i--) {
       const u = unloaded[i];
-      if (Math.abs(s - (u.k + 1)) > 1.6) continue;
+      const d = Math.abs(s - (u.k + 1));
+      if (d > 1.6) continue;
+      const kept = filmBlobs.get(u.src);
+      /* (one still downloading whole is waited for, unless the train is all but in: the first station's
+         is "next" from the moment the page opens, and was otherwise fetched twice, once whole and once
+         as it played) */
+      if (!kept && filmPending.has(u.src) && d >= 0.9) continue;
+      if (kept) u.video.src = kept;
       u.video.preload = 'auto';
       u.video.load();
       unloaded.splice(i, 1);
@@ -1034,7 +1100,7 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
     for (const f of films) {
       const d = Math.abs(s - (f.k + 1)), near = d < 0.9 && reveal > 0.001;
       if (near && !f.on) { f.video.pause(); f.video.currentTime = 0; f.start = -1; }
-      if (near && f.start < 0 && d < ARRIVED) { f.start = time; void f.video.play().catch(() => {}); }
+      if (near && f.start < 0 && (d < ARRIVED || built(f.k))) { f.start = time; void f.video.play().catch(() => {}); }
       if (!near && f.on) f.video.pause();
       f.on = near;
       // under way, it plays only while its screen is seen: out of shot (the last station's, behind the
@@ -1051,7 +1117,7 @@ export function createMascotLine(pixelRatio: number, GROUND: number, plinthTop: 
     for (const l of lives) {
       const d = Math.abs(s - (l.k + 1)), near = d < 0.9 && reveal > 0.001;
       if (near && !l.on) l.start = -1;
-      if (near && l.start < 0 && d < ARRIVED) l.start = time;
+      if (near && l.start < 0 && (d < ARRIVED || built(l.k))) l.start = time;
       if (!near && l.on) l.film.stop?.(); // footage stops once the train has gone
       l.on = near;
       if (near && look.due(l.screen, time)) l.film.draw(l.start < 0 ? 0 : time - l.start);

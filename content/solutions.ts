@@ -1,7 +1,10 @@
 // The six things Dizrupt does. Each one has a particle model (shared with the case studies) and
 // the work that proves it.
 // image: the solution's own photograph (from dizrupt.in/solutions), shown on its station's banner
-// film: a clip that plays on the banner instead, from the start each time the train pulls in
+// film: a clip that plays on the banner instead, from the start each time the train pulls in. A lean
+//   computer (an Intel Mac) plays its cut in public/solutions/lean, the same name: only the billboard's
+//   strip, smaller. A new or changed film needs its cut made too (Y = 192 × (1 − filmY)):
+//   ffmpeg -i in.mp4 -vf "crop=1280:528:0:Y,scale=960:396:flags=lanczos" -an -c:v libx264 -crf 22 -preset slow -pix_fmt yuv420p -movflags +faststart out.mp4
 // live: a film drawn in code instead (lib/engine), restarted the same way
 // filmY: which part of a clip survives the billboard's crop, 0 its bottom … 0.5 its middle (the default) … 1 its top
 export type Solution = { name: string; line: string; shape: string; colors: [string, string]; work: string; image: string; film?: string; filmY?: number; live?: 'branding' };
