@@ -8,6 +8,7 @@ import { signals } from "@/lib/signals";
 import { useStore } from "@/lib/store";
 import { bannerFor } from "@/content/banners";
 import { clients, slugOf, type Project } from "@/content/projects";
+import { workPageOf } from "@/content/workPages";
 
 /* A case study: the client's banner across the top, the work under it in three chapters, and the
    client's particle model turning beside the copy — the page is a dark pane in the same world. */
@@ -119,9 +120,9 @@ export function CaseStudy({ project }: { project: Project }) {
             scroll={false}
             onClick={(e) => {
               e.preventDefault();
-              // back to this project's window in the tower, wherever the visit came in
+              // back to the tower, at the work's page with this client on it, wherever the visit came in
               sessionStorage.removeItem("home-scroll");
-              sessionStorage.setItem("home-target", `work-${n}`);
+              sessionStorage.setItem("home-target", `work-${workPageOf(project.title)}`);
               // a phone: the flick that brought the page down here is still running; it would carry
               // the home page on past the window. Freezing the scroll kills it (HomeEnter lets go).
               document.documentElement.classList.add("is-landing");

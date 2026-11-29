@@ -20,7 +20,7 @@ export function sectionTop(id: string) {
     // the ride runs from a screen before the section pins (see Solutions.tsx)
     return top(el) - innerHeight + (el ? (el as HTMLElement).offsetHeight : 0) * ((i + 1) / SOLUTIONS.length);
   }
-  // a project in the work's tower, full screen in its window
+  // a page of the work's tower, its windows in shot
   if (id.startsWith("work-")) {
     const el = document.getElementById("work");
     return top(el) + span(el) * workProgress(Number(id.slice(5)));

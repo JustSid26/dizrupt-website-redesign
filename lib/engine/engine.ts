@@ -15,6 +15,7 @@ import { BOARD_HEIGHT, createBillboard } from './billboard';
 import { createMascotLine, particleBuilder, trainShape } from './mascotLine';
 import { signals } from '@/lib/signals';
 import { clients, slugOf, type Project } from '@/content/projects';
+import { WORK_PAGES } from '@/content/workPages';
 import { SOLUTIONS } from '@/content/solutions';
 import { BANNERS } from '@/content/banners';
 import { SOCIALS } from '@/content/socials';
@@ -28,7 +29,6 @@ import { isPhoneLayout } from '@/lib/layout';
 import { ENGINE_TIMEOUT_MS } from '@/lib/webgl';
 import { engineFile } from '@/lib/engineFiles';
 import { workP, WORK_LEAD } from '@/lib/stops';
-import { bannerFor } from '@/content/banners';
 
 /* =========================================================
    The engine: one canvas behind the whole site.
@@ -439,9 +439,11 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   const tower = createWorkTower({
     // its shaft, from the top of the podium to the setback (both of which it keeps as they are)
     box: { x0: -4.368, x1: -1.232, z0: -15.4316, z1: -12.5684, y0: GROUND + 1.6, h: 13.533 },
-    banners: clients.map((c) => bannerFor(c.title)), colors: clients.map((c) => c.colors),
-    haze: (haze?.material as THREE.ShaderMaterial | undefined)?.uniforms.uSkyHorizon ?? { value: new THREE.Color('#1a1630') },
-    light: (haze?.material as THREE.ShaderMaterial | undefined)?.uniforms as Parameters<typeof createWorkTower>[0]['light'],
+    pages: WORK_PAGES,
+    ground: GROUND,
+    // the building as the model has it (its uv1): its whole height, and the number its glass and seed come from
+    building: { h: 22.300214767456055, uv1y: -2.1402225494384766 },
+    light: (haze?.material as THREE.ShaderMaterial | undefined)?.uniforms,
   });
   scene.add(tower.group);
   const towerA = new THREE.Vector3(), towerB = new THREE.Vector3(), towerC = new THREE.Vector3();
@@ -933,7 +935,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     camera.position.copy(aerialPos);
     camera.lookAt(aerialLook);
     city.update(0, 1, 1, camera.position, 1);
-    tower.update(0, camera, 1, []);
+    tower.update(0, camera, 1);
     /* the frame is timed to the pixel: reading one back can't return until the GPU has drawn it
        (gl.finish() returns early on iOS, and would time only the handing over) */
     const px = new Uint8Array(4);
@@ -1647,17 +1649,24 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       const wp = workP(s.projects), N = tower.count;
       const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2, aspect = camera.aspect;
       const dWide = Math.max((tower.height + 12) / tanH, (tower.width * 1.7) / (tanH * aspect));
-      const dFacade = Math.max((tower.dims.cellH * 12) / tanH, (tower.width * 0.6) / (tanH * aspect)); // pulled back: the floors round the window
-      /* at a project: held back from the glass, its window about half the screen's height (most of its
-         width on a phone), the facade and its lit neighbours round it, the project's name beside it */
-      const dClose = Math.max(tower.dims.winH / (0.52 * tanH), tower.dims.winW / ((aspect < 1 ? 0.8 : 0.62) * tanH * aspect));
+      const dFacade = Math.max((tower.dims.cellH * 16) / tanH, (tower.width * 0.6) / (tanH * aspect)); // pulled back: the floors round the window
+      /* at a page: held back from its cluster of windows (a client to each: workTower.ts), the whole
+         cluster in shot, about half the screen's width and left of the middle so the service's name
+         stands to its right (most of the width on a phone or a narrow window, the name under it), the
+         facade round it */
+      const beside = aspect >= 1 && innerWidth > 800; // (as the page places the name: Projects.tsx, and the caption's width in globals.css)
+      const closeOf = (k: number) => { const b = tower.blockOf(k); return Math.max(b.h / (0.62 * tanH), b.w / ((beside ? 0.52 : 0.88) * tanH * aspect)); };
+      // the camera looks a little right of the cluster, so its middle is at about 36% of the width
+      const focus = (k: number, out: THREE.Vector3) => tower.blockWorld(k, out).addScaledVector(tower.rightOf(k), beside ? 0.14 * closeOf(k) * tanH * aspect : 0);
+      let dClose = closeOf(0);
       const easeIO = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
       const logLerp = (a: number, b: number, k: number) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
       let dist: number;
       if (wp <= 0 || wp >= N - 1) {
         // the first and the last are on the front: in from the wide shot, out to it
         const first = wp <= 0, t = clamp01(first ? (wp + WORK_LEAD) / WORK_LEAD : 1 - (wp - (N - 1)) / WORK_LEAD);
-        tower.windowWorld(first ? 0 : N - 1, towerA);
+        focus(first ? 0 : N - 1, towerA);
+        dClose = closeOf(first ? 0 : N - 1);
         // in to the window at an even pace the whole way (equal steps in log distance read as steady),
         // lined up on it in the first part of the move
         towerC.copy(tower.centre()).lerp(towerA, easeIO(smooth(0, 0.55, t)));
@@ -1668,7 +1677,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
            building the camera goes round it: its bearing about the building's axis turns from the one
            facing the first window to the one facing the next, pulled back enough to clear the corner. */
         const i = Math.floor(wp), f = wp - i;
-        tower.windowWorld(i, towerA); tower.windowWorld(i + 1, towerB);
+        focus(i, towerA); focus(i + 1, towerB);
         const nA = tower.normalOf(i), nB = tower.normalOf(i + 1);
         const turn = nA.dot(nB) < 0.99;
         const travel = easeIO(smooth(turn ? 0.12 : 0.22, turn ? 0.88 : 0.78, f));
@@ -1677,7 +1686,15 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
            its narrower face still covers the frame's width; between windows far apart it pans along the
            facade instead of pulling out, and round a corner it stays tight to the building */
         const dFill = (Math.min(tower.width, tower.depth) / (tanH * aspect)) * 0.78;
-        const span = Math.min(dFill, Math.max(dFacade, (towerA.distanceTo(towerB) * 1.5) / tanH));
+        /* (a page's cluster stands much wider than one window did, and held back that far the camera had
+           nowhere further to go: it slid across at one distance. So it pulls back out from each page as
+           it did from a window, to well over twice as far, the whole face in shot with a little of the
+           night either side at most, and dives in to the next) */
+        dClose = logLerp(closeOf(i), closeOf(i + 1), travel);
+        const span = Math.max(
+          Math.min(dFill, Math.max(dFacade, (towerA.distanceTo(towerB) * 1.5) / tanH)),
+          Math.min(dClose * 2.4, (Math.max(tower.width, tower.depth) * 1.4) / (tanH * aspect)),
+        );
         dist = logLerp(dClose, span, Math.sin(Math.PI * smooth(0.02, 0.98, f)));
         const camA = tmpA.copy(towerA).addScaledVector(nA, dist), camB = tmpB.copy(towerB).addScaledVector(nB, dist);
         if (!turn) camera.position.lerpVectors(camA, camB, travel);
@@ -1716,7 +1733,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     /* ---- the work's tower: its rooms seen from here, and each project window's place on screen ---- */
     camera.updateMatrixWorld();
     tower.group.visible = !(onIntro && ip < 0.6); // the city builds itself in the landing: it is one of its buildings
-    tower.update(time, camera, 0.4 + 0.6 * cityDim, signals.workHidden);
+    tower.update(time, camera, 0.4 + 0.6 * cityDim);
     if (section === 'projects' && !view) {
       for (let k = 0; k < tower.count; k++) tower.screenRect(k, camera, signals.workWindows[k]);
       signals.onWorkFrame?.(); // the page lays the projects over them in this same frame

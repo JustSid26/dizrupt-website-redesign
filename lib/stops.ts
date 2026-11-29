@@ -1,5 +1,5 @@
 import { SOLUTIONS } from "@/content/solutions";
-import { clients } from "@/content/projects";
+import { WORK_PAGES } from "@/content/workPages";
 import { AI_CHAPTERS, AI_STOPS } from "@/lib/aiStops";
 import { isPhoneLayout } from "@/lib/layout";
 import type { RideKind } from "@/lib/motion";
@@ -111,18 +111,18 @@ export function scrollRuns(): ScrollStop[][] {
 }
 
 /* The work: a camera through a tower of windows (Projects.tsx). Its scroll runs p from -WORK_LEAD
-   (the whole tower) through 0..N-1 (project k filling the screen) to N-1+WORK_LEAD (pulled back
-   out). One gesture flies from one project to the next, at the camera's own pace. */
+   (the whole tower) through 0..N-1 (page k, its windows in shot) to N-1+WORK_LEAD (pulled back
+   out). One gesture flies from one page to the next, at the camera's own pace. */
 export const WORK_LEAD = 0.6;
-export const workP = (progress: number) => -WORK_LEAD + progress * (clients.length - 1 + WORK_LEAD * 2);
-export const workProgress = (p: number) => (p + WORK_LEAD) / (clients.length - 1 + WORK_LEAD * 2);
+export const workP = (progress: number) => -WORK_LEAD + progress * (WORK_PAGES.length - 1 + WORK_LEAD * 2);
+export const workProgress = (p: number) => (p + WORK_LEAD) / (WORK_PAGES.length - 1 + WORK_LEAD * 2);
 
 export function workStops(): ScrollStop[] {
   const work = document.getElementById("work");
   if (!work) return [];
   const top = work.getBoundingClientRect().top + scrollY, span = work.offsetHeight - innerHeight;
   // one window to the next: a hop, a little slower (lib/motion.ts: window)
-  const stops: ScrollStop[] = clients.map((_, k) => ({ y: top + span * workProgress(k), kind: "window", train: null }));
+  const stops: ScrollStop[] = WORK_PAGES.map((_, k) => ({ y: top + span * workProgress(k), kind: "window", train: null }));
   /* the whole tower, seen across the street with WORK on the hoarding at its foot. A wide screen
      rests there a moment, then carries itself on in to the first window (SmoothScroll.tsx: onward).
      A phone doesn't stop at all: from AI & Automation one ride runs out to the whole tower and on in

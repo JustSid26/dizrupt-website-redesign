@@ -62,7 +62,7 @@ void main() {
   vCentre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
 }`;
 
-const ROOF_GLSL = /* glsl */ `
+export const ROOF_GLSL = /* glsl */ `
 /* the haze over the distance and the city's dimming (uDim: down to a third while the page's own picture is
    up over it: dim). The light from inside (glow: facade.ts, fGlow) takes less of both than the walls do, as
    real lights do: through the haze half as much, and dimmed to the square root of it, so a dimmed city is
