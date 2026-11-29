@@ -1061,6 +1061,11 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
   let rideBack = 0; // 0..1, how much the train is riding back: the camera follows it tighter then (see follow)
   const contactLook = new THREE.Vector3();
   let wasContact = false;
+  /* scrolling back up from the contact into the work: the camera eases from where the contact left it
+     over to the tower (handBack 0 → 1) instead of cutting there in a frame. The section the camera was
+     last framed for (camSection) tells the way in */
+  const handFrom = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, handLook = new THREE.Vector3();
+  let handBack = 1, camSection = '';
   let formedAt = -1;
   let headSrc: Float32Array | undefined;
   let heartShow = 0; // when he stood whole at contact (the banners build from then) // and what it is scrubbing away from
@@ -1502,7 +1507,7 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     /* ---- the field's own visibility ---- */
     const landing = onIntro && ip < 0.015;
     const fieldTarget = landing || (section === 'projects' && !view) ? 0 : view ? (isMobile ? 0.3 : 0.9) : 1;
-    fieldOpacity = damp(fieldOpacity, fieldTarget, 4, dt);
+    fieldOpacity = damp(fieldOpacity, fieldTarget, handBack < 1 ? 9 : 4, dt); // (quicker back up from the contact: the camera heads past him)
     const trainOn = key.startsWith('train') && !view && !preview && (section === 'intro' || section === 'solutions') && !!trainModel;
     const landed = trainOn && u.uProgress.value >= 0.999;
     solidK = landed ? Math.min(1, solidK + dt / 1.1) : trainOn ? 0 : Math.max(0, solidK - dt / 0.4);
@@ -1647,6 +1652,12 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
          the next, up the building. The camera always faces the facade square on, so each window stays
          a true rectangle on screen for the page to lay its project over. */
       const wp = workP(s.projects), N = tower.count;
+      // (in from the contact, and not jumped here by the menu or a case: eased over; any other way in, cut)
+      if (camSection !== 'projects') {
+        handBack = camSection === 'contact' && performance.now() > signals.navJumpUntil ? 0 : 1;
+        handFrom.pos.copy(camera.position);
+        handFrom.look.copy(contactLook);
+      }
       const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2, aspect = camera.aspect;
       const dWide = Math.max((tower.height + 12) / tanH, (tower.width * 1.7) / (tanH * aspect));
       const dFacade = Math.max((tower.dims.cellH * 16) / tanH, (tower.width * 0.6) / (tanH * aspect)); // pulled back: the floors round the window
@@ -1664,7 +1675,11 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       let dist: number;
       if (wp <= 0 || wp >= N - 1) {
         // the first and the last are on the front: in from the wide shot, out to it
-        const first = wp <= 0, t = clamp01(first ? (wp + WORK_LEAD) / WORK_LEAD : 1 - (wp - (N - 1)) / WORK_LEAD);
+        const first = wp <= 0, tScroll = clamp01(first ? (wp + WORK_LEAD) / WORK_LEAD : 1 - (wp - (N - 1)) / WORK_LEAD);
+        /* (back up from the contact the way in starts from the wide shot whatever the scroll has reached,
+           and catches up with it: the way out to the contact, played backwards, and never through him,
+           who stands between the two) */
+        const t = handBack < 1 && !first ? Math.min(tScroll, easeIO(handBack)) : tScroll;
         focus(first ? 0 : N - 1, towerA);
         dClose = closeOf(first ? 0 : N - 1);
         // in to the window at an even pace the whole way (equal steps in log distance read as steady),
@@ -1722,13 +1737,24 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
       const lean = wp <= 0 || wp >= N - 1 ? smooth(dClose * 1.6, dFacade, dist) * smooth(dFacade, dFacade * 2, dist) : 0;
       camera.position.x += p.x * 0.6 * lean;
       camera.position.y += p.y * 0.4 * lean;
-      camera.lookAt(towerC);
+      handLook.copy(towerC);
+      if (handBack < 1) {
+        // from the contact's view over to the tower's wide shot in the first part; the rest is the way in
+        const e = easeIO(smooth(0, 0.4, handBack));
+        camera.position.lerpVectors(handFrom.pos, tmpA.copy(camera.position), e);
+        handLook.lerpVectors(handFrom.look, towerC, e);
+        handBack = Math.min(1, handBack + dt / 1.3);
+      }
+      signals.workHand = handBack;
+      camera.lookAt(handLook);
     } else {
       camera.position.x = damp(camera.position.x, p.x * 0.35, 2, dt);
       camera.position.y = damp(camera.position.y, p.y * 0.2, 2, dt);
       camera.position.z = damp(camera.position.z, CAMERA_Z - 1.1 * smooth(0.2, 1, s.contact) * (view ? 0 : 1), 1.6, dt);
       camera.lookAt(0, 0, 0);
     }
+    camSection = (section === 'projects' || section === 'contact') && !view && !preview ? section : '';
+    if (camSection !== 'projects') { handBack = 1; signals.workHand = 1; }
 
     /* ---- the work's tower: its rooms seen from here, and each project window's place on screen ---- */
     camera.updateMatrixWorld();

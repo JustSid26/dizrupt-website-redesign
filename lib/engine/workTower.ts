@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FACADE_GLSL, lightingUniforms } from './facade';
 import { ROOF_GLSL } from './city';
+import { windowArt, type ArtKind } from './windowArt';
 
 /* =========================================================
    The work's building: one of the city's own, just behind the
@@ -19,7 +20,7 @@ import { ROOF_GLSL } from './city';
    loose cluster of windows on it, one to each client it was done
    for, a pane or a few each, set as the lit panes of a floor
    fall: side by side, now and then a floor up or one pane apart.
-   For now each is a placeholder with the client's name on it.
+   For now each shows a stand-in for that kind of work (windowArt.ts) with the client's name on it.
    The page puts the service's name beside its cluster as the
    camera arrives (components/home/Projects.tsx), so the building
    reports where each cluster is on screen every frame.
@@ -30,62 +31,6 @@ import { ROOF_GLSL } from './city';
    shader reads it) */
 const BAY = 0.2, FLOOR = 0.22, MULL_X = 0.035, MULL_Y = 0.05;
 const U0 = 500; // (the city calls facade() with the world's x or z plus this: city.ts)
-
-/* ---- a window whose picture is still to come: dark glass, a hairline round it and its diagonals (the
-   usual mark for an image not yet in), the client's name on a plate and under it PLACEHOLDER (or what
-   it is to show). Drawn in white and tinted per page by its material. About 300px to a pane ---- */
-function placeholderTexture(name: string, sub: string, aspect: number, panes: number) {
-  const L = 300 * Math.min(2, panes);
-  const W = aspect >= 1 ? L : Math.round(L * aspect), H = aspect >= 1 ? Math.round(L / aspect) : L;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  const draw = () => {
-    const g = c.getContext('2d')!;
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#2a2733'); bg.addColorStop(1, '#121019');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    const m = Math.round(Math.min(W, H) * 0.07);
-    g.strokeStyle = 'rgba(255, 255, 255, 0.16)'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(m, m); g.lineTo(W - m, H - m); g.moveTo(W - m, m); g.lineTo(m, H - m); g.stroke();
-    g.strokeStyle = 'rgba(255, 255, 255, 0.4)'; g.lineWidth = 3; g.strokeRect(m, m, W - m * 2, H - m * 2);
-    // the page's mono face (next/font names it; the plain names if that isn't there yet)
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'ui-monospace, Menlo, monospace';
-    /* the name as big as fits across the frame: on one line, or on two where one would be too small
-       (split at the space nearest its middle) */
-    const label = name.toUpperCase(), room = W - m * 2 - 28, top = Math.round(Math.min(W, H) * 0.13);
-    const fit = (lines: string[]) => {
-      g.font = `600 100px ${mono}`;
-      const wide = Math.max(...lines.map((l) => g.measureText(l).width));
-      return Math.min(top, Math.floor((100 * room) / wide));
-    };
-    let lines = [label], fs = fit(lines);
-    const gaps = [...label.matchAll(/ /g)].map((x) => x.index!);
-    if (gaps.length && fs < top * 0.75) {
-      const at = gaps.reduce((a, b) => (Math.abs(b - label.length / 2) < Math.abs(a - label.length / 2) ? b : a));
-      const two = [label.slice(0, at), label.slice(at + 1)];
-      if (fit(two) > fs) { lines = two; fs = fit(two); }
-    }
-    const fs2 = Math.max(10, Math.round(fs * 0.5)), lh = fs * 1.15;
-    g.font = `600 ${fs}px ${mono}`;
-    const tw = Math.max(...lines.map((l) => g.measureText(l).width));
-    const ph = lh * lines.length + fs2 * 1.4 + 18, pw = Math.min(W - m * 2 - 8, tw + 28);
-    g.fillStyle = '#16141d'; g.fillRect(W / 2 - pw / 2, H / 2 - ph / 2, pw, ph); // (the label's plate: the diagonals stop at it)
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    const y0 = H / 2 - ph / 2 + 9 + lh / 2;
-    lines.forEach((l, i) => g.fillText(l, W / 2, y0 + i * lh));
-    g.font = `400 ${fs2}px ${mono}`; g.fillStyle = 'rgba(255, 255, 255, 0.5)';
-    g.fillText(sub.toUpperCase(), W / 2, y0 + lines.length * lh - lh / 2 + fs2 * 0.7 + 4);
-    t.needsUpdate = true;
-  };
-  draw();
-  // drawn again once the page's fonts are in
-  if (document.fonts?.ready) document.fonts.ready.then(draw).catch(() => {});
-  return t;
-}
 
 /* ---- the clusters ---- */
 type Pane = { c: number; r: number; w: number; h: number }; // in cells: first column and row, how many across and up
@@ -162,7 +107,7 @@ export type Box = { x0: number; x1: number; z0: number; z1: number; y0: number; 
 
 export function createWorkTower(opts: {
   box: Box;
-  pages: { clients: { name: string; note?: string }[]; colors: [string, string] }[]; // the work's pages (content/workPages.ts)
+  pages: { clients: { name: string; note?: string }[]; colors: [string, string]; art: ArtKind; tag: string }[]; // the work's pages (content/workPages.ts)
   ground: number; // the city's ground (the facade's floors are counted from it)
   building: { h: number; uv1y: number }; // the model's building: its whole height, and the number its material and seed are read from (its uv1)
   light?: Record<string, THREE.IUniform>; // the city's light (city.ts: its buildings' uniforms), so the tower is lit, dimmed and hazed as they are
@@ -261,19 +206,19 @@ export function createWorkTower(opts: {
   roof.position.set(0, H, -Dp / 2);
   group.add(roof);
 
-  /* the windows: on the glass of their panes (the curtain wall's mullions frame them), tinted with the
-     page's lighter colour, each a little brighter or dimmer than the next, as the lit panes round them are */
+  /* the windows: their pictures (windowArt.ts) on the glass of their panes (the curtain wall's mullions
+     frame them), each a little brighter or dimmer than the next, as the lit panes round them are */
   const geos = new Map<string, THREE.PlaneGeometry>();
   pages.forEach((p, k) => {
     const rnd = seeded(7 + k * 4513);
-    const tint = new THREE.Color(opts.pages[k].colors[1]).multiplyScalar(0.9);
+    const pg = opts.pages[k];
     p.panes.forEach((q, i) => {
-      const at = paneRect(p.fi, q.c, q.r, q.w, q.h), client = opts.pages[k].clients[i];
+      const at = paneRect(p.fi, q.c, q.r, q.w, q.h), client = pg.clients[i];
       const shape = `${q.w}x${q.h}`;
       // (a hair over the glass's own edge: a lit room under it showed as a bright line round it)
       if (!geos.has(shape)) geos.set(shape, new THREE.PlaneGeometry(at.w + 0.006, at.h + 0.006));
-      const map = placeholderTexture(client.name, client.note ?? 'Placeholder', at.w / at.h, q.w * q.h);
-      const glass = new THREE.Mesh(geos.get(shape)!, new THREE.MeshBasicMaterial({ map, color: tint.clone().multiplyScalar(0.8 + 0.2 * rnd()), toneMapped: false }));
+      const map = windowArt({ kind: pg.art, name: client.name, note: client.note, sub: client.note ?? pg.tag, aspect: at.w / at.h, panes: q.w * q.h, colors: pg.colors });
+      const glass = new THREE.Mesh(geos.get(shape)!, new THREE.MeshBasicMaterial({ map, color: new THREE.Color().setScalar(0.8 + 0.18 * rnd()), toneMapped: false }));
       glass.position.set(at.x, at.y, 0.006);
       faces[p.fi].mesh.add(glass);
     });

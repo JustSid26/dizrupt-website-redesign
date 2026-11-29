@@ -87,7 +87,8 @@ export function Projects() {
           continue;
         }
         // arrived: its name comes up beside its windows if there's room, under them if not (a phone)
-        const settle = 1 - smooth(0.03, 0.22, d);
+        // (and back up from the contact, once the camera is in to it: engine.ts)
+        const settle = (1 - smooth(0.03, 0.22, d)) * smooth(0.75, 1, signals.workHand);
         const { w: cw, h: ch } = capSize[k];
         const side = r.bx + r.bw + gap + cw <= vw - edge;
         const cx = side ? r.bx + r.bw + gap : edge;
