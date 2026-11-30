@@ -2131,7 +2131,8 @@ export async function createEngine({ canvas, indexLayer, onOpenProject }: Engine
     /* the DIZRUPT screen: the canvas is under solid black until the hole the cursor opens has opened.
        A phone has no cursor, so until it is touched nothing of the picture can be seen, and drawing
        it would only be work: the frame's state is kept up, the picture is skipped */
-    if ((lean && landing && !view && !preview && signals.introHole < 0.02) || probe) {
+    // (and under a page that covers it all, components/fonts: nothing of it can be seen either)
+    if ((lean && landing && !view && !preview && signals.introHole < 0.02) || probe || signals.covered) {
       late.idle++; frameStart = 0;
       if (rawDt < 0.25) learnCap(rawDt, !!probe);
       if (probe && (now - probe.at > 1500 || idleDts.length === 0)) { probe = null; qualityAt = now; }

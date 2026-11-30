@@ -1,0 +1,132 @@
+/* The type page (FontsPage.tsx): an opaque page over the 3D, which isn't drawn while it is up */
+.page {
+  position: relative; z-index: 1; min-height: 100vh;
+  background: var(--bg); color: var(--fg);
+  padding: clamp(120px, 16vh, 168px) var(--gutter) calc(var(--gutter) * 3);
+  font-family: var(--sans);
+}
+.page > * { max-width: 1180px; margin-left: auto; margin-right: auto; }
+
+.head { padding-bottom: clamp(40px, 6vw, 72px); }
+.title {
+  font-family: var(--display); font-weight: 700; font-stretch: 78%; text-transform: uppercase;
+  font-size: clamp(56px, 11vw, 148px); line-height: 0.88; letter-spacing: -0.01em;
+}
+.lede { margin-top: 20px; max-width: 60ch; color: var(--dim); font-size: 16px; line-height: 1.55; }
+.controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px 32px; margin-top: 36px; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; }
+.jumpLink {
+  padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line);
+  font-size: 14px; font-weight: 500; color: var(--fg);
+  transition: background var(--t-micro), color var(--t-micro), border-color var(--t-micro);
+}
+.jumpLink:hover { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.jumpLink:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.jumpNew { border-color: rgba(180, 92, 255, 0.6); }
+.try { display: block; flex: 1 1 320px; max-width: 640px; }
+.tryLabel { display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; }
+.tryInput {
+  width: 100%; padding: 14px 16px; border-radius: 10px;
+  background: rgb(242 240 235 / 0.04); border: 1px solid var(--line);
+  color: var(--fg); font: inherit; font-size: 18px; cursor: text;
+}
+.tryInput:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+.set { border-top: 1px solid var(--line); padding: clamp(40px, 6vw, 72px) 0; scroll-margin-top: 90px; }
+.setHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 32px; }
+.setName { font-size: clamp(36px, 5vw, 60px); line-height: 1; }
+.setNew {
+  display: inline-block; margin-left: 14px; padding: 4px 10px; border-radius: 999px; vertical-align: middle;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #d9b8ff; border: 1px solid rgba(180, 92, 255, 0.5); background: rgba(163, 16, 231, 0.12);
+}
+.setFonts { font-size: 13px; line-height: 1.6; color: var(--fg); max-width: 60ch; }
+.setFonts span { color: var(--dim); }
+.setWhy { margin-top: 14px; max-width: 64ch; font-size: 16px; line-height: 1.55; color: var(--dim); }
+
+.board {
+  --title-size: clamp(40px, 7.4vw, 96px); --name-size: clamp(28px, 3.4vw, 40px);
+  --glass-size: clamp(22px, 3vw, 38px); --sign-size: clamp(34px, 4.6vw, 58px);
+  margin-top: 28px; padding: clamp(24px, 4vw, 48px); border-radius: 18px;
+  background: radial-gradient(120% 140% at 85% 0, rgb(163 16 231 / 0.1), transparent 55%), rgb(242 240 235 / 0.025);
+  border: 1px solid rgb(242 240 235 / 0.08);
+  display: grid; gap: clamp(28px, 4vw, 44px);
+}
+.boardTitle { font-size: calc(var(--k, 1) * var(--title-size)); line-height: 0.95; overflow-wrap: anywhere; }
+.boardRow { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 40px; align-items: end; }
+.boardStack { display: grid; gap: 16px; }
+.boardCaption { font-size: 12px; color: var(--dim); }
+.city { display: grid; gap: 12px; justify-items: start; }
+.board .stats { font-size: clamp(26px, 3.2vw, 42px); gap: 10px 28px; }
+.wordmarkSmall { font-family: var(--f-sans), "Inter Tight", sans-serif; font-weight: 700; letter-spacing: 0.16em; font-size: 15px; }
+
+.card { display: grid; gap: 10px; max-width: 34ch; }
+.cardName { font-size: calc(var(--k, 1) * var(--name-size, 40px)); line-height: 1; }
+.cardLine { font-size: 16px; line-height: 1.5; color: var(--dim); }
+.cardMeta { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg); opacity: 0.75; }
+
+.violet { color: var(--violet); }
+.glass { font-weight: 600; letter-spacing: 0.1em; font-size: calc(var(--k, 1) * var(--glass-size, 48px)); line-height: 1; }
+.glass .violet, .sign .violet { color: #b45cff; text-shadow: 0 0 18px rgb(163 16 231 / 0.7); }
+.sign { font-weight: 800; font-size: calc(var(--k, 1) * var(--sign-size, 60px)); line-height: 1; text-shadow: 0 0 22px rgb(201 184 255 / 0.25); }
+.nav { display: flex; flex-wrap: wrap; gap: 14px 34px; font-family: var(--mono); font-size: 13px; letter-spacing: 0.12em; }
+.label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.stats {
+  display: flex; flex-wrap: wrap; gap: 12px 40px;
+  font-family: var(--mono); font-weight: 500; font-variant-numeric: tabular-nums;
+  font-size: clamp(32px, 4.6vw, 56px); line-height: 1;
+}
+.body { display: block; max-width: 34ch; font-family: var(--sans); font-weight: 400; font-size: clamp(18px, 2vw, 22px); line-height: 1.5; }
+
+/* a font's own sheet: its name, a rule, its alphabet and figures, all centred (the Typewriter set) */
+.specimen {
+  margin-top: 28px; padding: clamp(40px, 7vw, 88px) clamp(20px, 4vw, 48px);
+  border-radius: 18px; border: 1px solid rgb(242 240 235 / 0.08); background: rgb(242 240 235 / 0.025);
+  text-align: center;
+}
+.specimenName { font-size: clamp(36px, 7vw, 84px); line-height: 1.05; font-weight: 400; }
+.specimenRule { width: 104px; height: 1px; margin: clamp(24px, 3.4vw, 40px) auto; background: var(--line); border: 0; }
+/* (the capitals on one line down to a phone's width: they run about 18 times their size across) */
+.specimenLine { font-size: calc(var(--fit, 1) * clamp(14px, 4.2vw, 54px)); line-height: 1.2; overflow-wrap: anywhere; }
+.specimenLine + .specimenLine { margin-top: 0.1em; }
+.specimenNote { margin-top: clamp(28px, 4vw, 44px); font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+.specimenNote strong { color: var(--fg); font-weight: 500; }
+
+.inUse { border-top: 1px solid var(--line); padding: clamp(40px, 6vw, 72px) 0; scroll-margin-top: 90px; }
+.compareTitle {
+  font-family: var(--display); font-weight: 700; font-stretch: 78%; text-transform: uppercase;
+  font-size: clamp(40px, 7vw, 88px); line-height: 0.95;
+}
+.family { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 24px 48px; padding: clamp(32px, 5vw, 56px) 0; border-top: 1px solid var(--line); }
+.inUse .family:first-of-type { border-top: 0; }
+.family h3 { font-family: var(--sans); font-size: 22px; font-weight: 500; }
+.family code { display: inline-block; margin-top: 6px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.family > p { font-family: var(--sans); font-size: 15px; line-height: 1.55; color: var(--dim); }
+.family > ul { grid-column: 1 / -1; }
+.faceSans { font-family: var(--sans); }
+.faceDisplay { font-family: var(--display); }
+.faceMono { font-family: var(--mono); }
+.uses { list-style: none; display: grid; gap: 2px; }
+.use { padding: 22px 0; border-bottom: 1px solid var(--line); }
+.use:first-child { border-top: 1px solid var(--line); }
+.sample { overflow-wrap: anywhere; }
+.caption { margin-top: 10px; font-family: var(--sans); font-size: 13px; color: var(--dim); }
+.wordmark { display: inline-block; font-weight: 500; letter-spacing: -0.06em; font-size: clamp(64px, 12vw, 160px); line-height: 0.9; }
+.wordmark, .navLogo { font-family: var(--f-sans), "Inter Tight", sans-serif; }
+.navLogo { font-weight: 700; letter-spacing: 0.16em; font-size: 19px; }
+.displayTitle { font-weight: 700; font-stretch: 78%; text-transform: uppercase; font-size: clamp(40px, 7vw, 84px); line-height: 0.95; }
+.displayName { font-weight: 600; font-stretch: 85%; font-size: clamp(32px, 5vw, 56px); line-height: 1; }
+.displayContact { font-weight: 500; font-stretch: 82%; font-size: clamp(32px, 5vw, 56px); line-height: 1; }
+.weights { list-style: none; display: grid; gap: 14px; margin-top: 28px; }
+.weight { display: grid; grid-template-columns: minmax(64px, 9rem) 1fr; align-items: baseline; gap: 16px; }
+.weightLabel { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.weightLine { font-size: clamp(22px, 3.2vw, 40px); line-height: 1.15; overflow-wrap: anywhere; }
+
+.foot { border-top: 1px solid var(--line); padding-top: 32px; color: var(--dim); font-size: 15px; line-height: 1.55; }
+.foot p { max-width: 62ch; }
+.foot p + p { margin-top: 12px; }
+
+@media (max-width: 640px) {
+  .weight { gap: 4px; }
+  .boardRow, .weight, .family { grid-template-columns: 1fr; }
+}

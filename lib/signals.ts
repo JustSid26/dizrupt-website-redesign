@@ -65,6 +65,7 @@ export const signals = {
   // and the page's draw for the frame
   workWindows: Array.from({ length: 16 }, () => ({ x: 0, y: 0, w: 0, h: 0, on: false, face: 1, bx: 0, by: 0, bw: 0, bh: 0 })),
   workHand: 1, // scrolling back up from the contact: how far the camera has come back to the tower (1: there)
+  covered: false, // a page opaque over the whole canvas is up (the type page): the 3D isn't drawn under it
   onWorkFrame: null as null | (() => void),
   ready: false, // the engine has built everything it needs
   /* a portrait screen keeps its lower part for the copy: the AI world's picture is moved up (lift, px),
